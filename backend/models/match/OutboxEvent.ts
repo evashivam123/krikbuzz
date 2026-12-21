@@ -1,0 +1,51 @@
+import { model, Schema, type Types } from 'mongoose';
+
+export interface BallGeneratedEvent {
+  eventType: 'BALL_GENERATED';
+  ballId: string;
+  matchId: string;
+  matchCycle: number;
+  seq: number;
+  innings: 1 | 2;
+  over: number;
+  ballNumber: number;
+  runs: number;
+  extras: number;
+  isWicket: boolean;
+  isLegal: boolean;
+  createdAt: string;
+}
+
+export interface OutboxEventRecord {
+  _id: Types.ObjectId;
+  event: BallGeneratedEvent;
+  status: 'pending' | 'processing' | 'published';
+  attempts: number;
+  nextAttemptAt: Date;
+  leaseUntil: Date | null;
+  publishedAt: Date | null;
+  lastError: string | null;
+}
+
+const outboxEventSchema = new Schema<OutboxEventRecord>(
+  {
+    event: { type: Schema.Types.Mixed, required: true },
+    status: {
+      type: String,
+      enum: ['pending', 'processing', 'published'],
+      default: 'pending',
+      required: true,
+    },
+    attempts: { type: Number, default: 0, required: true },
+    nextAttemptAt: { type: Date, default: Date.now, required: true },
+    leaseUntil: { type: Date, default: null },
+    publishedAt: { type: Date, default: null },
+    lastError: { type: String, default: null },
+  },
+  { timestamps: true, collection: 'outboxevents' },
+);
+
+outboxEventSchema.index({ status: 1, nextAttemptAt: 1, createdAt: 1 });
+outboxEventSchema.index({ status: 1, leaseUntil: 1 });
+
+export const OutboxEventModel = model<OutboxEventRecord>('OutboxEvent', outboxEventSchema);

@@ -1,9 +1,15 @@
 import 'dotenv/config';
 import express, { type ErrorRequestHandler } from 'express';
+import type { Server } from 'node:http';
 import { AuthApplication } from './application/auth/AuthApplication.js';
-import { connectToDatabase } from './config/database.js';
+import { connectToDatabase, disconnectFromDatabase } from './config/database.js';
 import { AuthDelivery } from './delivery/auth/AuthDelivery.js';
 import { HttpError } from './errors/HttpError.js';
+import { BallScheduler } from './application/match/BallScheduler.js';
+import { OutboxWorker } from './application/match/OutboxWorker.js';
+import { SnsPublisher } from './delivery/match/SnsPublisher.js';
+import { MatchRepository } from './repository/match/MatchRepository.js';
+import { OutboxRepository } from './repository/match/OutboxRepository.js';
 import { AuthRepository } from './repository/auth/AuthRepository.js';
 import { AuthRouter } from './router/AuthRouter.js';
 
@@ -51,7 +57,10 @@ function isRequestParsingError(error: unknown): error is { status: 400 | 413 } {
 async function startServer(): Promise<void> {
   const mongoUri = process.env.MONGODB_URI;
   const jwtSecret = process.env.JWT_SECRET;
+  const awsRegion = process.env.AWS_REGION;
+  const snsTopicArn = process.env.SNS_TOPIC_ARN;
   const port = Number(process.env.PORT ?? 3000);
+  const ballIntervalMs = Number(process.env.BALL_INTERVAL_MS ?? 3000);
 
   if (!mongoUri) {
     throw new Error('MONGODB_URI must be set');
@@ -61,15 +70,79 @@ async function startServer(): Promise<void> {
     throw new Error('JWT_SECRET must be set to at least 32 characters');
   }
 
+  if (!awsRegion) {
+    throw new Error('AWS_REGION must be set');
+  }
+
+  if (!snsTopicArn) {
+    throw new Error('SNS_TOPIC_ARN must be set');
+  }
+
   if (!Number.isInteger(port) || port < 1 || port > 65535) {
     throw new Error('PORT must be a valid TCP port');
   }
 
-  await connectToDatabase(mongoUri);
-  const app = createApp(jwtSecret);
-  app.listen(port, () => {
+  if (!Number.isSafeInteger(ballIntervalMs) || ballIntervalMs < 1) {
+    throw new Error('BALL_INTERVAL_MS must be a positive integer');
+  }
+
+  let server: Server | undefined;
+  let publisher: SnsPublisher | undefined;
+  let ballScheduler: BallScheduler | undefined;
+  let outboxWorker: OutboxWorker | undefined;
+
+  try {
+    await connectToDatabase(mongoUri);
+
+    const matchRepository = new MatchRepository();
+    await matchRepository.initialize();
+    publisher = new SnsPublisher(awsRegion, snsTopicArn);
+    ballScheduler = new BallScheduler(matchRepository, ballIntervalMs);
+    outboxWorker = new OutboxWorker(new OutboxRepository(), publisher);
+
+    server = createApp(jwtSecret).listen(port);
+    await new Promise<void>((resolve, reject) => {
+      server!.once('listening', resolve);
+      server!.once('error', reject);
+    });
+
+    ballScheduler.start();
+    outboxWorker.start();
     console.log(`Server listening on port ${port}`);
-  });
+
+    let shuttingDown = false;
+    const shutdown = async (signal: NodeJS.Signals): Promise<void> => {
+      if (shuttingDown) {
+        return;
+      }
+      shuttingDown = true;
+      console.info(`Received ${signal}; shutting down`);
+
+      try {
+        await ballScheduler?.stop();
+        await outboxWorker?.stop();
+        if (server?.listening) {
+          await new Promise<void>((resolve, reject) => {
+            server!.close((error) => (error ? reject(error) : resolve()));
+          });
+        }
+        publisher?.close();
+        await disconnectFromDatabase();
+      } catch (error: unknown) {
+        console.error('Error during graceful shutdown:', error);
+        process.exitCode = 1;
+      }
+    };
+
+    process.once('SIGINT', () => void shutdown('SIGINT'));
+    process.once('SIGTERM', () => void shutdown('SIGTERM'));
+  } catch (error: unknown) {
+    await ballScheduler?.stop();
+    await outboxWorker?.stop();
+    publisher?.close();
+    await disconnectFromDatabase();
+    throw error;
+  }
 }
 
 void startServer().catch((error: unknown) => {
