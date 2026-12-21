@@ -1,0 +1,349 @@
+import { useEffect, useMemo, useState } from 'react'
+import { useQuery, useQueryClient } from '@tanstack/react-query'
+import { Link, useParams } from 'react-router-dom'
+import {
+  ArrowLeft,
+  ArrowUpRight,
+  CircleAlert,
+  MessageSquareText,
+  Radio,
+} from 'lucide-react'
+import { api, ApiError } from '../lib/api'
+import { useMatchSocket } from '../hooks/useMatchSocket'
+import { useMatchStore } from '../stores/matchStore'
+import type { Ball, MatchDashboard } from '../types'
+import { Button, Card, EmptyState, SectionHeading, Skeleton } from '../components/ui'
+import { PredictionPanel } from '../components/PredictionPanel'
+import { LeaderboardPanel } from '../components/LeaderboardPanel'
+import { ChatPanel } from '../components/ChatPanel'
+
+type MobileTab = 'commentary' | 'prediction' | 'leaderboard' | 'chat' | 'ask'
+
+const MOBILE_TABS: Array<{ id: MobileTab; label: string }> = [
+  { id: 'commentary', label: 'Commentary' },
+  { id: 'prediction', label: 'Predict' },
+  { id: 'leaderboard', label: 'Leaderboard' },
+  { id: 'chat', label: 'Fan chat' },
+  { id: 'ask', label: 'Ask match' },
+]
+
+export function MatchDetailPage() {
+  const { matchId = 'demo' } = useParams()
+  useMatchSocket(matchId)
+  const queryClient = useQueryClient()
+  const storeDashboard = useMatchStore((state) => state.dashboard)
+  const setMatch = useMatchStore((state) => state.setMatch)
+  const hydrateDashboard = useMatchStore((state) => state.hydrateDashboard)
+  const hydrateBalls = useMatchStore((state) => state.hydrateBalls)
+  const balls = useMatchStore((state) => state.balls)
+  const [mobileTab, setMobileTab] = useState<MobileTab>('commentary')
+
+  const dashboardQuery = useQuery({
+    queryKey: ['match', matchId],
+    queryFn: ({ signal }) => api.getMatch(matchId, signal),
+    refetchInterval: 30_000,
+  })
+  const historyQuery = useQuery({
+    queryKey: ['balls', matchId],
+    queryFn: ({ signal }) => api.getBalls(matchId, 0, signal),
+    enabled: dashboardQuery.isSuccess,
+  })
+
+  useEffect(() => {
+    setMatch(matchId)
+  }, [matchId, setMatch])
+
+  useEffect(() => {
+    if (dashboardQuery.data) hydrateDashboard(dashboardQuery.data)
+  }, [dashboardQuery.data, hydrateDashboard])
+
+  useEffect(() => {
+    if (historyQuery.data) hydrateBalls(historyQuery.data.balls)
+  }, [historyQuery.data, hydrateBalls])
+
+  useEffect(() => {
+    const cycle = storeDashboard?.matchCycle
+    if (!cycle) return
+    void queryClient.invalidateQueries({ queryKey: ['leaderboard', matchId] })
+    void queryClient.invalidateQueries({ queryKey: ['my-predictions', matchId] })
+  }, [matchId, queryClient, storeDashboard?.matchCycle])
+
+  if (dashboardQuery.isLoading && !storeDashboard) {
+    return <MatchLoading />
+  }
+  if (dashboardQuery.isError && !storeDashboard) {
+    const error = dashboardQuery.error
+    return (
+      <main className="page-container">
+        <Link to="/" className="back-link"><ArrowLeft size={16} /> All matches</Link>
+        <Card className="error-card">
+          <EmptyState
+            icon={<CircleAlert size={22} />}
+            title={error instanceof ApiError && error.status === 404 ? 'Match not found' : 'Match unavailable'}
+            description={error instanceof Error ? error.message : 'Try again shortly.'}
+          />
+          <Button variant="secondary" onClick={() => void dashboardQuery.refetch()}>Try again</Button>
+        </Card>
+      </main>
+    )
+  }
+
+  const dashboard = storeDashboard ?? dashboardQuery.data
+  if (!dashboard) return null
+
+  const currentBalls = balls.filter(
+    (ball) => ball.matchCycle === dashboard.matchCycle && ball.innings === dashboard.innings,
+  )
+
+  return (
+    <main className="page-container match-page">
+      <div className="match-page-topline">
+        <Link to="/" className="back-link"><ArrowLeft size={16} /> All matches</Link>
+        <div className="cycle-label">DEMO MATCH <span>·</span> CYCLE {dashboard.matchCycle}</div>
+      </div>
+      <Scoreboard dashboard={dashboard} />
+
+      <div className="mobile-tabs" role="tablist" aria-label="Match panels">
+        {MOBILE_TABS.map((tab) => (
+          <button
+            type="button"
+            role="tab"
+            aria-selected={mobileTab === tab.id}
+            className={mobileTab === tab.id ? 'mobile-tab active' : 'mobile-tab'}
+            key={tab.id}
+            onClick={() => setMobileTab(tab.id)}
+          >
+            {tab.label}
+          </button>
+        ))}
+      </div>
+
+      <div className="match-layout">
+        <div className={`match-primary ${mobileTab === 'commentary' ? 'mobile-visible' : ''}`}>
+          <CurrentOver dashboard={dashboard} balls={currentBalls} loading={historyQuery.isLoading} />
+          <CommentaryFeed balls={currentBalls} loading={historyQuery.isLoading} />
+          <AskTheMatch className="ask-desktop" />
+        </div>
+        <aside className="match-sidebar">
+          <div className={`mobile-panel ${mobileTab === 'prediction' ? 'mobile-visible' : ''}`}>
+            <PredictionPanel matchId={matchId} dashboard={dashboard} />
+          </div>
+          <div className={`mobile-panel ${mobileTab === 'leaderboard' ? 'mobile-visible' : ''}`}>
+            <LeaderboardPanel matchId={matchId} dashboard={dashboard} />
+          </div>
+          <div className={`mobile-panel ${mobileTab === 'chat' ? 'mobile-visible' : ''}`}>
+            <ChatPanel matchId={matchId} />
+          </div>
+          <div className={`mobile-panel ask-mobile ${mobileTab === 'ask' ? 'mobile-visible' : ''}`}>
+            <AskTheMatch />
+          </div>
+          <div className="sidebar-note">
+            <Radio size={15} /> Live updates are delivered ball by ball
+          </div>
+        </aside>
+      </div>
+    </main>
+  )
+}
+
+function Scoreboard({ dashboard }: { dashboard: MatchDashboard }) {
+  const connection = useMatchStore((state) => state.connection)
+  const inningsOneScore =
+    dashboard.innings === 2 && dashboard.target !== null ? dashboard.target - 1 : null
+  const chase = dashboard.innings === 2 && dashboard.target !== null
+
+  return (
+    <Card className="scoreboard-card">
+      <div className="scoreboard-top">
+        <span className="live-pill"><i /> {dashboard.matchStatus === 'IN_PROGRESS' ? 'LIVE' : dashboard.matchStatus}</span>
+        <span className="innings-label">{dashboard.innings === 1 ? '1ST INNINGS' : '2ND INNINGS'} <b>·</b> {dashboard.overs} OVERS</span>
+        <ConnectionBadge status={connection} />
+      </div>
+      <div className="scoreboard-main">
+        <div className="team-score-block">
+          <div className="large-crest">{teamInitials(dashboard.teams.team1)}</div>
+          <div className="score-team-name">{dashboard.teams.team1}</div>
+          {dashboard.innings === 1 ? (
+            <strong className="score-value">{dashboard.runs}<span>/{dashboard.wickets}</span></strong>
+          ) : (
+            <strong className="score-sub-value">{inningsOneScore ?? '—'}<small> 1st inns</small></strong>
+          )}
+        </div>
+        <div className="scoreboard-vs">
+          <span>VS</span>
+          <div className="score-divider" />
+          <small>MATCH<br />CYCLE {dashboard.matchCycle}</small>
+        </div>
+        <div className="team-score-block">
+          <div className="large-crest crest-alt">{teamInitials(dashboard.teams.team2)}</div>
+          <div className="score-team-name">{dashboard.teams.team2}</div>
+          {dashboard.innings === 2 ? (
+            <strong className="score-value">{dashboard.runs}<span>/{dashboard.wickets}</span></strong>
+          ) : (
+            <strong className="score-sub-value">Yet to bat</strong>
+          )}
+        </div>
+      </div>
+      <div className="scoreboard-bottom">
+        <div className="score-stat">
+          <span>{chase ? 'TARGET' : 'CURRENT RUN RATE'}</span>
+          <strong>{chase ? dashboard.target : dashboard.currentRunRate.toFixed(2)}</strong>
+        </div>
+        <div className="score-stat">
+          <span>{chase ? 'REQUIRED RUN RATE' : 'LEGAL DELIVERIES'}</span>
+          <strong>{chase ? (dashboard.requiredRunRate?.toFixed(2) ?? '—') : dashboard.legalDeliveries}</strong>
+        </div>
+        <div className="score-stat score-status">
+          <span>MATCH STATUS</span>
+          <strong>{dashboard.result?.winner ? `${dashboard.result.winner} won` : 'In progress'}</strong>
+        </div>
+      </div>
+    </Card>
+  )
+}
+
+function CurrentOver({
+  dashboard,
+  balls,
+  loading,
+}: {
+  dashboard: MatchDashboard
+  balls: Ball[]
+  loading: boolean
+}) {
+  const activeOver = Math.floor(dashboard.legalDeliveries / 6) + 1
+  const displayOver =
+    !dashboard.currentOverStarted && dashboard.legalDeliveries > 0
+      ? Math.ceil(dashboard.legalDeliveries / 6)
+      : activeOver
+  const deliveries = useMemo(
+    () => balls.filter((ball) => ball.over === displayOver).sort((a, b) => a.seq - b.seq),
+    [balls, displayOver],
+  )
+
+  return (
+    <Card className="over-card">
+      <SectionHeading
+        title={dashboard.currentOverStarted ? 'This over' : 'Last over'}
+        action={<span className="over-number">OVER {displayOver}</span>}
+      />
+      <div className="delivery-strip" aria-label={`Deliveries in over ${displayOver}`}>
+        {loading && deliveries.length === 0 ? (
+          Array.from({ length: 6 }, (_, index) => <Skeleton className="delivery-skeleton" key={index} />)
+        ) : deliveries.length ? (
+          deliveries.map((ball) => <BallChip ball={ball} key={ball.seq} />)
+        ) : (
+          <span className="over-empty">The first delivery is coming up</span>
+        )}
+      </div>
+      {dashboard.currentBatsmen?.length || dashboard.currentBowler ? (
+        <div className="players-line">
+          {dashboard.currentBatsmen?.length ? <span>Batting: {dashboard.currentBatsmen.join(' · ')}</span> : null}
+          {dashboard.currentBowler ? <span>Bowling: {dashboard.currentBowler}</span> : null}
+        </div>
+      ) : (
+        <div className="players-line muted-copy">Player details aren’t available yet.</div>
+      )}
+    </Card>
+  )
+}
+
+function BallChip({ ball }: { ball: Ball }) {
+  const label = ball.isWicket ? 'W' : ball.extraType ? ball.extraType === 'wide' ? 'WD' : 'NB' : `${ball.runs}`
+  const kind = ball.isWicket
+    ? 'wicket'
+    : ball.extraType
+      ? 'extra'
+      : ball.runs === 4
+        ? 'four'
+        : ball.runs === 6
+          ? 'six'
+          : ''
+  return <span className={`delivery-chip ${kind}`} title={`${ball.runs} runs${ball.isWicket ? ', wicket' : ''}`}>{label}</span>
+}
+
+function CommentaryFeed({ balls, loading }: { balls: Ball[]; loading: boolean }) {
+  const currentCycle = useMatchStore((state) => state.dashboard?.matchCycle)
+  const commentaryBalls = useMemo(
+    () =>
+      [...balls]
+        .filter((ball) => ball.matchCycle === currentCycle)
+        .sort((left, right) => right.seq - left.seq),
+    [balls, currentCycle],
+  )
+
+  return (
+    <Card className="commentary-card">
+      <SectionHeading title="Ball-by-ball" action={<span className="feed-live"><i /> LIVE FEED</span>} />
+      {loading && commentaryBalls.length === 0 ? (
+        <div className="feed-skeletons">{[1, 2, 3].map((item) => <Skeleton key={item} className="feed-skeleton" />)}</div>
+      ) : commentaryBalls.length ? (
+        <div className="commentary-list">
+          {commentaryBalls.map((ball) => <CommentaryRow ball={ball} key={ball.seq} />)}
+        </div>
+      ) : (
+        <EmptyState
+          icon={<MessageSquareText size={22} />}
+          title="Waiting for the first ball"
+          description="The live feed will appear here as soon as play begins."
+        />
+      )}
+    </Card>
+  )
+}
+
+function CommentaryRow({ ball }: { ball: Ball }) {
+  const label = ball.isWicket ? 'WICKET' : ball.extraType ? ball.extraType.toUpperCase() : ball.runs === 4 ? 'FOUR' : ball.runs === 6 ? 'SIX' : ball.runs === 0 ? 'DOT' : `${ball.runs} RUN${ball.runs === 1 ? '' : 'S'}`
+  const kind = ball.isWicket ? 'wicket' : ball.extraType ? 'extra' : ball.runs === 4 ? 'four' : ball.runs === 6 ? 'six' : ''
+  return (
+    <article className="commentary-row">
+      <div className={`commentary-outcome ${kind}`}>{label}</div>
+      <div className="commentary-copy">
+        <div className="commentary-meta">OVER {ball.over} <span>·</span> BALL {ball.ballNumber}</div>
+        <p>{ball.commentary ?? (ball.commentaryStatus === 'pending' ? 'Commentary is on its way…' : 'No commentary available.')}</p>
+        <small>{ball.scoreAfterDelivery.runs}/{ball.scoreAfterDelivery.wickets} <span>·</span> {ball.scoreAfterDelivery.legalBalls} legal deliveries</small>
+      </div>
+      <div className="row-run">{ball.isWicket ? 'W' : ball.runs}{ball.extraType && <small>+{ball.extras}</small>}</div>
+    </article>
+  )
+}
+
+function AskTheMatch({ className = '' }: { className?: string }) {
+  return (
+    <Card className={`ask-card ${className}`}>
+      <SectionHeading title="Ask the Match" action={<span className="soon-badge">COMING SOON</span>} />
+      <p className="ask-intro">Curious about the game? Match insights are on their way.</p>
+      <div className="ask-examples">
+        <span>Who needs to step up?</span>
+        <span>What’s the target?</span>
+      </div>
+      <form className="ask-input-row" onSubmit={(event) => event.preventDefault()}>
+        <input aria-label="Ask the match" placeholder="Ask a question about this match…" disabled />
+        <button type="submit" disabled aria-label="Submit question"><ArrowUpRight size={17} /></button>
+      </form>
+    </Card>
+  )
+}
+
+function ConnectionBadge({ status }: { status: 'connected' | 'reconnecting' | 'disconnected' }) {
+  return (
+    <span className={`connection-badge ${status}`}>
+      <i /> {status === 'connected' ? 'Connected' : status === 'reconnecting' ? 'Reconnecting' : 'Offline'}
+    </span>
+  )
+}
+
+function teamInitials(name: string): string {
+  return name.split(/\s+/).map((part) => part[0]).join('').slice(0, 2).toUpperCase()
+}
+
+function MatchLoading() {
+  return (
+    <main className="page-container match-loading">
+      <Skeleton className="score-skeleton" />
+      <div className="loading-columns"><Skeleton /><Skeleton /></div>
+    </main>
+  )
+}
+
+export { PredictionPanel, LeaderboardPanel, ChatPanel }

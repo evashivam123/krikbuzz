@@ -148,6 +148,46 @@ export class PredictionRepository {
     return state.matchCycle;
   }
 
+  async getMyPredictions(
+    userId: string,
+    matchId: string,
+    matchCycle: number,
+  ): Promise<Array<{
+    id: string;
+    matchId: string;
+    matchCycle: number;
+    innings: 1 | 2;
+    over: number;
+    bucket: PredictionBucket;
+    actualRuns: number | null;
+    actualBucket: PredictionBucket | null;
+    points: number;
+    status: 'pending' | 'locked' | 'settled' | 'cancelled';
+    createdAt: Date;
+    lockedAt: Date | null;
+    settledAt: Date | null;
+  }>> {
+    const predictions = await PredictionModel.find({ userId, matchId, matchCycle })
+      .sort({ innings: 1, over: 1 })
+      .lean()
+      .exec();
+    return predictions.map((prediction) => ({
+      id: prediction._id.toString(),
+      matchId: prediction.matchId,
+      matchCycle: prediction.matchCycle,
+      innings: prediction.innings,
+      over: prediction.over,
+      bucket: prediction.bucket,
+      actualRuns: prediction.actualRuns,
+      actualBucket: prediction.actualBucket,
+      points: prediction.points,
+      status: prediction.status,
+      createdAt: prediction.createdAt,
+      lockedAt: prediction.lockedAt,
+      settledAt: prediction.settledAt,
+    }));
+  }
+
   async settleOver(event: OverCompletedEvent): Promise<boolean> {
     const key = {
       matchId: event.matchId,

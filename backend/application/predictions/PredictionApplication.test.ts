@@ -25,6 +25,7 @@ test('submission uses cached duplicate hints but persists with the current cycle
       },
       getCurrentMatchCycle: async () => 2,
       getLeaderboard: async () => [],
+      getMyPredictions: async () => [],
     },
     {
       getCachedDashboard: async () =>
@@ -61,6 +62,7 @@ test('rejects invalid bucket and unavailable over inputs', async () => {
       },
       getCurrentMatchCycle: async () => 1,
       getLeaderboard: async () => [],
+      getMyPredictions: async () => [],
     },
     { getCachedDashboard: async () => null },
     {

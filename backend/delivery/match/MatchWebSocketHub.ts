@@ -18,6 +18,7 @@ export interface BallWebSocketEvent {
   ballNumber: number;
   runs: number;
   extras: number;
+  extraType: 'wide' | 'no-ball' | null;
   isWicket: boolean;
   isLegal: boolean;
   scoreAfter: { runs: number; wickets: number; legalBalls: number };
@@ -377,6 +378,7 @@ function toBallEvent(ball: BallMessage): BallWebSocketEvent {
     ballNumber: ball.ballNumber,
     runs: ball.runs,
     extras: ball.extras,
+    extraType: ball.extraType,
     isWicket: ball.isWicket,
     isLegal: ball.isLegal,
     scoreAfter: ball.scoreAfterDelivery,

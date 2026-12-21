@@ -27,6 +27,7 @@ test('simulation route is admin-only while match reads remain public', async () 
     getDashboard: sendOk,
     getMatch: sendOk,
     getLeaderboard: sendOk,
+    getMine: sendOk,
     submit: sendOk,
     simulate: (_request: Request, response: Response) => {
       simulationCalls += 1;
@@ -62,6 +63,7 @@ test('simulation route is admin-only while match reads remain public', async () 
     const publicDashboard = await fetch(`${baseUrl}/demo`);
     const publicHistory = await fetch(`${baseUrl}/demo/balls`);
     const publicLeaderboard = await fetch(`${baseUrl}/demo/leaderboard`);
+    const privatePredictions = await fetch(`${baseUrl}/demo/predictions/me`);
     const unauthenticatedPrediction = await fetch(`${baseUrl}/demo/predictions`, {
       method: 'POST',
       headers: { 'content-type': 'application/json' },
@@ -74,6 +76,7 @@ test('simulation route is admin-only while match reads remain public', async () 
     assert.equal(publicDashboard.status, 200);
     assert.equal(publicHistory.status, 200);
     assert.equal(publicLeaderboard.status, 200);
+    assert.equal(privatePredictions.status, 401);
     assert.equal(unauthenticatedPrediction.status, 401);
     assert.equal(simulationCalls, 1);
   } finally {

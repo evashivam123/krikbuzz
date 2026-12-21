@@ -30,4 +30,20 @@ export class PredictionDelivery {
     const leaderboard = await this.application.getLeaderboard(matchId);
     response.status(200).json({ leaderboard });
   };
+
+  getMine: RequestHandler = async (request, response) => {
+    if (!request.auth) {
+      response.status(401).json({ error: 'Authentication required' });
+      return;
+    }
+
+    const matchId = request.params.matchId;
+    if (typeof matchId !== 'string') {
+      response.status(400).json({ error: 'Invalid match ID' });
+      return;
+    }
+
+    const predictions = await this.application.getMyPredictions(request.auth.id, matchId);
+    response.status(200).json({ predictions });
+  };
 }

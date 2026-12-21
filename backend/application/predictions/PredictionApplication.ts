@@ -10,7 +10,7 @@ export class PredictionApplication {
   constructor(
     private readonly predictionRepository: Pick<
       PredictionRepository,
-      'createPrediction' | 'getCurrentMatchCycle' | 'getLeaderboard'
+      'createPrediction' | 'getCurrentMatchCycle' | 'getLeaderboard' | 'getMyPredictions'
     >,
     private readonly matchRepository: Pick<MatchRepository, 'getCachedDashboard'>,
     private readonly predictionCache: Pick<
@@ -61,6 +61,15 @@ export class PredictionApplication {
 
     const matchCycle = await this.predictionRepository.getCurrentMatchCycle(matchId);
     return this.predictionRepository.getLeaderboard(matchId, matchCycle);
+  }
+
+  async getMyPredictions(userId: string, matchId: string) {
+    if (!isValidMatchId(matchId)) {
+      throw new HttpError('Invalid match ID', 400);
+    }
+
+    const matchCycle = await this.predictionRepository.getCurrentMatchCycle(matchId);
+    return this.predictionRepository.getMyPredictions(userId, matchId, matchCycle);
   }
 }
 

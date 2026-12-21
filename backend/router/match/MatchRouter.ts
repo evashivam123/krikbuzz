@@ -13,7 +13,7 @@ export class MatchRouter {
 
   constructor(
     delivery: MatchRouteHandlers,
-    predictionDelivery: Pick<PredictionDelivery, 'submit' | 'getLeaderboard'>,
+    predictionDelivery: Pick<PredictionDelivery, 'submit' | 'getLeaderboard' | 'getMine'>,
     authenticate: RequestHandler,
     authorizeAdmin: RequestHandler,
   ) {
@@ -22,6 +22,11 @@ export class MatchRouter {
       '/:matchId/predictions',
       authenticate,
       predictionDelivery.submit,
+    );
+    this.router.get(
+      '/:matchId/predictions/me',
+      authenticate,
+      predictionDelivery.getMine,
     );
     this.router.get('/:matchId/leaderboard', predictionDelivery.getLeaderboard);
     this.router.get('/', delivery.getMatches);
