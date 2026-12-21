@@ -34,6 +34,7 @@ export interface SimulatedBall {
   ballNumber: number;
   runs: number;
   extras: number;
+  extraType: 'wide' | 'no-ball' | null;
   isWicket: boolean;
   isLegal: boolean;
   createdAt?: Date;
@@ -99,6 +100,7 @@ export function simulateNextBall(
     ballNumber: (state.legalDeliveries % 6) + 1,
     runs,
     extras,
+    extraType: outcome === 'wide' || outcome === 'no-ball' ? outcome : null,
     isWicket,
     isLegal,
   };

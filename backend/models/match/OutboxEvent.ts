@@ -11,6 +11,7 @@ export interface BallGeneratedEvent {
   ballNumber: number;
   runs: number;
   extras: number;
+  extraType: 'wide' | 'no-ball' | null;
   isWicket: boolean;
   isLegal: boolean;
   createdAt: string;

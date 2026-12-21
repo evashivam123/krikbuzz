@@ -7,9 +7,13 @@ import { AuthDelivery } from './delivery/auth/AuthDelivery.js';
 import { HttpError } from './errors/HttpError.js';
 import { BallScheduler } from './application/match/BallScheduler.js';
 import { OutboxWorker } from './application/match/OutboxWorker.js';
+import { CommentaryWorker } from './application/commentary/CommentaryWorker.js';
+import { createSqsClient } from './delivery/commentary/SqsClient.js';
+import { SqsConsumer } from './delivery/commentary/SqsConsumer.js';
 import { SnsPublisher } from './delivery/match/SnsPublisher.js';
 import { MatchRepository } from './repository/match/MatchRepository.js';
 import { OutboxRepository } from './repository/match/OutboxRepository.js';
+import { CommentaryRepository } from './repository/commentary/CommentaryRepository.js';
 import { AuthRepository } from './repository/auth/AuthRepository.js';
 import { AuthRouter } from './router/AuthRouter.js';
 
@@ -59,8 +63,11 @@ async function startServer(): Promise<void> {
   const jwtSecret = process.env.JWT_SECRET;
   const awsRegion = process.env.AWS_REGION;
   const snsTopicArn = process.env.SNS_TOPIC_ARN;
+  const commentaryQueueUrl = process.env.COMMENTARY_QUEUE_URL;
   const port = Number(process.env.PORT ?? 3000);
   const ballIntervalMs = Number(process.env.BALL_INTERVAL_MS ?? 3000);
+  const commentaryWorkerConcurrency = Number(process.env.COMMENTARY_WORKER_CONCURRENCY ?? 5);
+  const sqsVisibilityTimeout = Number(process.env.SQS_VISIBILITY_TIMEOUT ?? 60);
 
   if (!mongoUri) {
     throw new Error('MONGODB_URI must be set');
@@ -78,6 +85,10 @@ async function startServer(): Promise<void> {
     throw new Error('SNS_TOPIC_ARN must be set');
   }
 
+  if (!commentaryQueueUrl) {
+    throw new Error('COMMENTARY_QUEUE_URL must be set');
+  }
+
   if (!Number.isInteger(port) || port < 1 || port > 65535) {
     throw new Error('PORT must be a valid TCP port');
   }
@@ -86,10 +97,20 @@ async function startServer(): Promise<void> {
     throw new Error('BALL_INTERVAL_MS must be a positive integer');
   }
 
+  if (!Number.isSafeInteger(commentaryWorkerConcurrency) || commentaryWorkerConcurrency < 1) {
+    throw new Error('COMMENTARY_WORKER_CONCURRENCY must be a positive integer');
+  }
+
+  if (!Number.isInteger(sqsVisibilityTimeout) || sqsVisibilityTimeout < 1 || sqsVisibilityTimeout > 43200) {
+    throw new Error('SQS_VISIBILITY_TIMEOUT must be an integer between 1 and 43200 seconds');
+  }
+
   let server: Server | undefined;
   let publisher: SnsPublisher | undefined;
+  let sqsClient: ReturnType<typeof createSqsClient> | undefined;
   let ballScheduler: BallScheduler | undefined;
   let outboxWorker: OutboxWorker | undefined;
+  let commentaryConsumer: SqsConsumer | undefined;
 
   try {
     await connectToDatabase(mongoUri);
@@ -99,6 +120,16 @@ async function startServer(): Promise<void> {
     publisher = new SnsPublisher(awsRegion, snsTopicArn);
     ballScheduler = new BallScheduler(matchRepository, ballIntervalMs);
     outboxWorker = new OutboxWorker(new OutboxRepository(), publisher);
+    sqsClient = createSqsClient(awsRegion);
+    commentaryConsumer = new SqsConsumer(
+      sqsClient,
+      new CommentaryWorker(new CommentaryRepository()),
+      {
+        queueUrl: commentaryQueueUrl,
+        concurrency: commentaryWorkerConcurrency,
+        visibilityTimeout: sqsVisibilityTimeout,
+      },
+    );
 
     server = createApp(jwtSecret).listen(port);
     await new Promise<void>((resolve, reject) => {
@@ -108,6 +139,7 @@ async function startServer(): Promise<void> {
 
     ballScheduler.start();
     outboxWorker.start();
+    commentaryConsumer.start();
     console.log(`Server listening on port ${port}`);
 
     let shuttingDown = false;
@@ -121,12 +153,14 @@ async function startServer(): Promise<void> {
       try {
         await ballScheduler?.stop();
         await outboxWorker?.stop();
+        await commentaryConsumer?.stop();
         if (server?.listening) {
           await new Promise<void>((resolve, reject) => {
             server!.close((error) => (error ? reject(error) : resolve()));
           });
         }
         publisher?.close();
+        sqsClient?.destroy();
         await disconnectFromDatabase();
       } catch (error: unknown) {
         console.error('Error during graceful shutdown:', error);
@@ -139,7 +173,9 @@ async function startServer(): Promise<void> {
   } catch (error: unknown) {
     await ballScheduler?.stop();
     await outboxWorker?.stop();
+    await commentaryConsumer?.stop();
     publisher?.close();
+    sqsClient?.destroy();
     await disconnectFromDatabase();
     throw error;
   }
