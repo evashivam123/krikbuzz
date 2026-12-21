@@ -1,5 +1,5 @@
-import { UserModel, type UserRecord } from '../models/User.js';
-import { HttpError } from '../errors/HttpError.js';
+import { UserModel, type UserRecord } from '../../models/User.js';
+import { HttpError } from '../../errors/HttpError.js';
 
 export class AuthRepository {
   async findByEmail(email: string): Promise<(UserRecord & { _id: { toString(): string } }) | null> {

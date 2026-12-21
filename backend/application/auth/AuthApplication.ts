@@ -1,7 +1,7 @@
 import bcrypt from 'bcryptjs';
 import jwt from 'jsonwebtoken';
-import { AuthRepository } from '../repository/AuthRepository.js';
-import { HttpError } from '../errors/HttpError.js';
+import { AuthRepository } from '../../repository/auth/AuthRepository.js';
+import { HttpError } from '../../errors/HttpError.js';
 
 interface Credentials {
   email: string;

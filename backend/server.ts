@@ -1,10 +1,10 @@
 import 'dotenv/config';
 import express, { type ErrorRequestHandler } from 'express';
-import { AuthApplication } from './application/AuthApplication.js';
+import { AuthApplication } from './application/auth/AuthApplication.js';
 import { connectToDatabase } from './config/database.js';
-import { AuthDelivery } from './delivery/AuthDelivery.js';
+import { AuthDelivery } from './delivery/auth/AuthDelivery.js';
 import { HttpError } from './errors/HttpError.js';
-import { AuthRepository } from './repository/AuthRepository.js';
+import { AuthRepository } from './repository/auth/AuthRepository.js';
 import { AuthRouter } from './router/AuthRouter.js';
 
 export function createApp(jwtSecret: string) {

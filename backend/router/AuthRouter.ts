@@ -1,5 +1,5 @@
 import { Router } from 'express';
-import { AuthDelivery } from '../delivery/AuthDelivery.js';
+import { AuthDelivery } from '../delivery/auth/AuthDelivery.js';
 
 export class AuthRouter {
   readonly router = Router();

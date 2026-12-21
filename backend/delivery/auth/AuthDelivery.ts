@@ -1,5 +1,5 @@
 import type { RequestHandler } from 'express';
-import { AuthApplication } from '../application/AuthApplication.js';
+import { AuthApplication } from '../../application/auth/AuthApplication.js';
 
 export class AuthDelivery {
   constructor(private readonly application: AuthApplication) {}
