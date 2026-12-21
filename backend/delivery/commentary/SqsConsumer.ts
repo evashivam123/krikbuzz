@@ -5,6 +5,7 @@ import {
   SQSClient,
 } from '@aws-sdk/client-sqs';
 import type { CommentaryWorker } from '../../application/commentary/CommentaryWorker.js';
+import type { BallGeneratedEvent } from '../../models/match/OutboxEvent.js';
 
 interface SqsConsumerOptions {
   queueUrl: string;
@@ -71,8 +72,8 @@ export class SqsConsumer {
 
   private async processMessage(message: Message): Promise<void> {
     try {
-      const ballId = parseBallId(message.Body);
-      await this.worker.processBall(ballId);
+      const event = parseBallEvent(message.Body);
+      await this.worker.processBall(event);
 
       if (!message.ReceiptHandle) {
         throw new Error('SQS message has no receipt handle');
@@ -93,7 +94,9 @@ export class SqsConsumer {
   }
 }
 
-function parseBallId(body: string | undefined): string {
+function parseBallEvent(
+  body: string | undefined,
+): Pick<BallGeneratedEvent, 'ballId' | 'matchId' | 'seq'> {
   if (!body) {
     throw new Error('SQS message has an empty body');
   }
@@ -107,11 +110,22 @@ function parseBallId(body: string | undefined): string {
     throw new Error('SQS message is not a BALL_GENERATED event');
   }
 
-  if (typeof payload.ballId !== 'string' || !/^[\da-f]{24}$/i.test(payload.ballId)) {
-    throw new Error('BALL_GENERATED event has an invalid ballId');
+  if (
+    typeof payload.ballId !== 'string' ||
+    !/^[\da-f]{24}$/i.test(payload.ballId) ||
+    typeof payload.matchId !== 'string' ||
+    typeof payload.seq !== 'number' ||
+    !Number.isSafeInteger(payload.seq) ||
+    payload.seq < 1
+  ) {
+    throw new Error('BALL_GENERATED event has invalid ballId, matchId or seq');
   }
 
-  return payload.ballId;
+  return {
+    ballId: payload.ballId,
+    matchId: payload.matchId,
+    seq: payload.seq,
+  };
 }
 
 function isObject(value: unknown): value is Record<string, unknown> {

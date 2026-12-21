@@ -35,6 +35,9 @@ export interface SimulatedBall {
   runs: number;
   extras: number;
   extraType: 'wide' | 'no-ball' | null;
+  batsman: string | null;
+  bowler: string | null;
+  scoreAfterDelivery: { runs: number; wickets: number };
   isWicket: boolean;
   isLegal: boolean;
   createdAt?: Date;
@@ -91,6 +94,9 @@ export function simulateNextBall(
   const isWicket = outcome === 'wicket';
   const extras = isLegal ? 0 : 1;
   const runs = runsForOutcome(outcome);
+  const runsAfterBall = state.runs + runs;
+  const wicketsAfterBall = state.wickets + Number(isWicket);
+  const legalDeliveriesAfterBall = state.legalDeliveries + Number(isLegal);
   const ball: SimulatedBall = {
     matchId: state._id,
     matchCycle: state.matchCycle,
@@ -101,13 +107,13 @@ export function simulateNextBall(
     runs,
     extras,
     extraType: outcome === 'wide' || outcome === 'no-ball' ? outcome : null,
+    batsman: null,
+    bowler: null,
+    scoreAfterDelivery: { runs: runsAfterBall, wickets: wicketsAfterBall },
     isWicket,
     isLegal,
   };
 
-  const runsAfterBall = state.runs + runs;
-  const wicketsAfterBall = state.wickets + Number(isWicket);
-  const legalDeliveriesAfterBall = state.legalDeliveries + Number(isLegal);
   const inningsComplete =
     wicketsAfterBall >= WICKETS_PER_INNINGS ||
     legalDeliveriesAfterBall >= OVERS_PER_INNINGS * 6 ||

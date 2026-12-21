@@ -1,0 +1,123 @@
+import type { Redis } from 'ioredis';
+import { dashboardKey } from '../../config/redisKeys.js';
+import type { MatchSnapshot } from './CricketSimulator.js';
+
+export interface MatchDashboard {
+  matchId: string;
+  matchCycle: number;
+  teams: { team1: string; team2: string };
+  innings: 1 | 2;
+  runs: number;
+  wickets: number;
+  overs: string;
+  legalDeliveries: number;
+  currentRunRate: number;
+  target: number | null;
+  requiredRunRate: number | null;
+  currentBatsmen: string[] | null;
+  currentBowler: string | null;
+  matchStatus: 'IN_PROGRESS';
+  result: MatchSnapshot['lastResult'];
+  latestBallSequence: number;
+  lastUpdatedAt: string;
+}
+
+const SET_IF_NEWER_SCRIPT = `
+local current = redis.call('GET', KEYS[1])
+if current then
+  local ok, decoded = pcall(cjson.decode, current)
+  if ok and tonumber(decoded.latestBallSequence) >= tonumber(ARGV[2]) then
+    return 0
+  end
+end
+redis.call('SET', KEYS[1], ARGV[1], 'EX', ARGV[3])
+return 1
+`;
+
+export class DashboardCacheService {
+  constructor(
+    private readonly redis: Redis,
+    private readonly ttlSeconds: number,
+  ) {}
+
+  async getOrLoad(
+    matchId: string,
+    loadFromDatabase: () => Promise<MatchDashboard | null>,
+  ): Promise<MatchDashboard | null> {
+    try {
+      const cached = await this.redis.get(dashboardKey(matchId));
+      if (cached) {
+        try {
+          return JSON.parse(cached) as MatchDashboard;
+        } catch (error: unknown) {
+          console.warn(`Invalid dashboard cache for match '${matchId}':`, error);
+          await this.redis.del(dashboardKey(matchId));
+        }
+      }
+    } catch (error: unknown) {
+      console.warn(`Unable to read dashboard cache for match '${matchId}':`, error);
+    }
+
+    const dashboard = await loadFromDatabase();
+    if (dashboard) {
+      await this.setIfNewer(dashboard);
+    }
+    return dashboard;
+  }
+
+  async setIfNewer(dashboard: MatchDashboard): Promise<boolean> {
+    try {
+      const result = await this.redis.eval(
+        SET_IF_NEWER_SCRIPT,
+        1,
+        dashboardKey(dashboard.matchId),
+        JSON.stringify(dashboard),
+        dashboard.latestBallSequence,
+        this.ttlSeconds,
+      );
+      return result === 1;
+    } catch (error: unknown) {
+      console.warn(`Unable to update dashboard cache for match '${dashboard.matchId}':`, error);
+      return false;
+    }
+  }
+}
+
+export function createMatchDashboard(
+  state: MatchSnapshot,
+  latestBallSequence: number,
+  lastUpdatedAt: Date,
+): MatchDashboard {
+  const oversFaced = state.legalDeliveries / 6;
+  const ballsRemaining = Math.max(0, 20 * 6 - state.legalDeliveries);
+  const runsRequired = state.target === null ? null : Math.max(0, state.target - state.runs);
+
+  return {
+    matchId: state._id,
+    matchCycle: state.matchCycle,
+    teams: { team1: state.team1, team2: state.team2 },
+    innings: state.innings,
+    runs: state.runs,
+    wickets: state.wickets,
+    overs: state.overs,
+    legalDeliveries: state.legalDeliveries,
+    currentRunRate: oversFaced > 0 ? roundRate(state.runs / oversFaced) : 0,
+    target: state.target,
+    requiredRunRate:
+      runsRequired === null
+        ? null
+        : ballsRemaining > 0
+          ? roundRate(runsRequired / (ballsRemaining / 6))
+          : null,
+    currentBatsmen: null,
+    currentBowler: null,
+    matchStatus: 'IN_PROGRESS',
+    result: state.lastResult,
+    latestBallSequence,
+    lastUpdatedAt: lastUpdatedAt.toISOString(),
+  };
+}
+
+function roundRate(rate: number): number {
+  return Math.round(rate * 100) / 100;
+}

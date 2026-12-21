@@ -12,6 +12,9 @@ export interface BallGeneratedEvent {
   runs: number;
   extras: number;
   extraType: 'wide' | 'no-ball' | null;
+  batsman: string | null;
+  bowler: string | null;
+  scoreAfterDelivery: { runs: number; wickets: number };
   isWicket: boolean;
   isLegal: boolean;
   createdAt: string;

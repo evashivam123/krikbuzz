@@ -1,10 +1,30 @@
-import { model, Schema } from 'mongoose';
+import { model, Schema, type Types } from 'mongoose';
 import type { SimulatedBall } from '../../application/match/CricketSimulator.js';
 
 export interface BallDocumentData extends SimulatedBall {
   commentary?: string | null;
   commentaryStatus?: 'pending' | 'completed';
   commentaryGeneratedAt?: Date | null;
+  batsman: string | null;
+  bowler: string | null;
+  scoreAfterDelivery: { runs: number; wickets: number };
+}
+
+export interface StoredBall extends BallDocumentData {
+  _id: Types.ObjectId;
+  createdAt: Date;
+  updatedAt: Date;
+}
+
+export interface CachedBall
+  extends Omit<
+    BallDocumentData,
+    '_id' | 'createdAt' | 'updatedAt' | 'commentaryGeneratedAt'
+  > {
+  ballId: string;
+  createdAt: string;
+  updatedAt?: string;
+  commentaryGeneratedAt?: string | null;
 }
 
 const ballSchema = new Schema<BallDocumentData>(
@@ -18,6 +38,12 @@ const ballSchema = new Schema<BallDocumentData>(
     runs: { type: Number, required: true },
     extras: { type: Number, required: true },
     extraType: { type: String, enum: ['wide', 'no-ball', null], default: null },
+    batsman: { type: String, default: null },
+    bowler: { type: String, default: null },
+    scoreAfterDelivery: {
+      runs: { type: Number, required: true },
+      wickets: { type: Number, required: true },
+    },
     isWicket: { type: Boolean, required: true },
     isLegal: { type: Boolean, required: true },
     commentary: { type: String, default: null },

@@ -8,23 +8,33 @@ import { HttpError } from './errors/HttpError.js';
 import { BallScheduler } from './application/match/BallScheduler.js';
 import { OutboxWorker } from './application/match/OutboxWorker.js';
 import { CommentaryWorker } from './application/commentary/CommentaryWorker.js';
+import { DashboardApplication } from './application/match/DashboardApplication.js';
+import { DashboardCacheService } from './application/match/DashboardCacheService.js';
+import { RecentBallCacheService } from './application/match/RecentBallCacheService.js';
 import { createSqsClient } from './delivery/commentary/SqsClient.js';
 import { SqsConsumer } from './delivery/commentary/SqsConsumer.js';
+import { MatchDelivery } from './delivery/match/MatchDelivery.js';
 import { SnsPublisher } from './delivery/match/SnsPublisher.js';
+import { createRedisClient, connectToRedis } from './config/redis.js';
 import { MatchRepository } from './repository/match/MatchRepository.js';
 import { OutboxRepository } from './repository/match/OutboxRepository.js';
 import { CommentaryRepository } from './repository/commentary/CommentaryRepository.js';
 import { AuthRepository } from './repository/auth/AuthRepository.js';
 import { AuthRouter } from './router/AuthRouter.js';
+import { MatchRouter } from './router/match/MatchRouter.js';
+import type { Redis } from 'ioredis';
 
-export function createApp(jwtSecret: string) {
+export function createApp(jwtSecret: string, matchRepository: MatchRepository) {
   const app = express();
   const authApplication = new AuthApplication(new AuthRepository(), jwtSecret);
   const authDelivery = new AuthDelivery(authApplication);
   const authRouter = new AuthRouter(authDelivery);
+  const matchDelivery = new MatchDelivery(new DashboardApplication(matchRepository));
+  const matchRouter = new MatchRouter(matchDelivery);
 
   app.use(express.json({ limit: '10kb' }));
   app.use('/api/auth', authRouter.router);
+  app.use('/api/matches', matchRouter.router);
   app.use(errorHandler);
 
   return app;
@@ -64,10 +74,13 @@ async function startServer(): Promise<void> {
   const awsRegion = process.env.AWS_REGION;
   const snsTopicArn = process.env.SNS_TOPIC_ARN;
   const commentaryQueueUrl = process.env.COMMENTARY_QUEUE_URL;
+  const redisUrl = process.env.REDIS_URL ?? 'redis://127.0.0.1:6379';
   const port = Number(process.env.PORT ?? 3000);
   const ballIntervalMs = Number(process.env.BALL_INTERVAL_MS ?? 3000);
   const commentaryWorkerConcurrency = Number(process.env.COMMENTARY_WORKER_CONCURRENCY ?? 5);
   const sqsVisibilityTimeout = Number(process.env.SQS_VISIBILITY_TIMEOUT ?? 60);
+  const matchCacheTtlSeconds = Number(process.env.MATCH_CACHE_TTL_SECONDS ?? 3600);
+  const recentBallsLimit = Number(process.env.RECENT_BALLS_LIMIT ?? 2);
 
   if (!mongoUri) {
     throw new Error('MONGODB_URI must be set');
@@ -105,17 +118,38 @@ async function startServer(): Promise<void> {
     throw new Error('SQS_VISIBILITY_TIMEOUT must be an integer between 1 and 43200 seconds');
   }
 
+  if (!Number.isSafeInteger(matchCacheTtlSeconds) || matchCacheTtlSeconds < 1) {
+    throw new Error('MATCH_CACHE_TTL_SECONDS must be a positive integer');
+  }
+
+  if (!Number.isSafeInteger(recentBallsLimit) || recentBallsLimit < 1) {
+    throw new Error('RECENT_BALLS_LIMIT must be a positive integer');
+  }
+
   let server: Server | undefined;
   let publisher: SnsPublisher | undefined;
   let sqsClient: ReturnType<typeof createSqsClient> | undefined;
+  let redisClient: Redis | undefined;
   let ballScheduler: BallScheduler | undefined;
   let outboxWorker: OutboxWorker | undefined;
   let commentaryConsumer: SqsConsumer | undefined;
 
   try {
+    redisClient = createRedisClient(redisUrl);
+    void connectToRedis(redisClient);
     await connectToDatabase(mongoUri);
 
-    const matchRepository = new MatchRepository();
+    const dashboardCache = new DashboardCacheService(redisClient, matchCacheTtlSeconds);
+    const recentBallCache = new RecentBallCacheService(
+      redisClient,
+      recentBallsLimit,
+      matchCacheTtlSeconds,
+    );
+    const matchRepository = new MatchRepository(
+      dashboardCache,
+      recentBallCache,
+      recentBallsLimit,
+    );
     await matchRepository.initialize();
     publisher = new SnsPublisher(awsRegion, snsTopicArn);
     ballScheduler = new BallScheduler(matchRepository, ballIntervalMs);
@@ -123,7 +157,11 @@ async function startServer(): Promise<void> {
     sqsClient = createSqsClient(awsRegion);
     commentaryConsumer = new SqsConsumer(
       sqsClient,
-      new CommentaryWorker(new CommentaryRepository()),
+      new CommentaryWorker(
+        new CommentaryRepository(),
+        recentBallCache,
+        (matchId) => matchRepository.loadRecentBalls(matchId),
+      ),
       {
         queueUrl: commentaryQueueUrl,
         concurrency: commentaryWorkerConcurrency,
@@ -131,7 +169,7 @@ async function startServer(): Promise<void> {
       },
     );
 
-    server = createApp(jwtSecret).listen(port);
+    server = createApp(jwtSecret, matchRepository).listen(port);
     await new Promise<void>((resolve, reject) => {
       server!.once('listening', resolve);
       server!.once('error', reject);
@@ -161,6 +199,7 @@ async function startServer(): Promise<void> {
         }
         publisher?.close();
         sqsClient?.destroy();
+        await closeRedis(redisClient);
         await disconnectFromDatabase();
       } catch (error: unknown) {
         console.error('Error during graceful shutdown:', error);
@@ -176,9 +215,27 @@ async function startServer(): Promise<void> {
     await commentaryConsumer?.stop();
     publisher?.close();
     sqsClient?.destroy();
+    await closeRedis(redisClient);
     await disconnectFromDatabase();
     throw error;
   }
+}
+
+async function closeRedis(client: Redis | undefined): Promise<void> {
+  if (!client) {
+    return;
+  }
+
+  try {
+    if (client.status === 'ready') {
+      await client.quit();
+      return;
+    }
+  } catch (error: unknown) {
+    console.warn('Graceful Redis shutdown failed; disconnecting:', error);
+  }
+
+  client.disconnect();
 }
 
 void startServer().catch((error: unknown) => {
