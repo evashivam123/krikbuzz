@@ -20,7 +20,7 @@ function makeBall(status: 'pending' | 'completed'): CachedBall {
     extraType: null,
     batsman: null,
     bowler: null,
-    scoreAfterDelivery: { runs: 1, wickets: 0 },
+    scoreAfterDelivery: { runs: 1, wickets: 0, legalBalls: 1 },
     isWicket: false,
     isLegal: true,
     commentary: status === 'completed' ? 'Saved commentary.' : null,
@@ -47,7 +47,11 @@ test('skips balls whose commentary is already complete', async () => {
     findForCommentary: async () => makeBall('completed'),
     completeCommentary: async () => {
       updateCount += 1;
-      return { commentary: 'Saved commentary.', commentaryGeneratedAt: new Date() };
+      return {
+        commentary: 'Saved commentary.',
+        commentaryGeneratedAt: new Date(),
+        updated: false,
+      };
     },
   } satisfies Pick<CommentaryRepository, 'findForCommentary' | 'completeCommentary'>;
 
@@ -73,7 +77,7 @@ test('generates and saves commentary for a pending ball', async () => {
     findForCommentary: async () => makeBall('pending'),
     completeCommentary: async (ballId: string, commentary: string, generatedAt: Date) => {
       saved = { ballId, commentary, generatedAt };
-      return { commentary, commentaryGeneratedAt: generatedAt };
+      return { commentary, commentaryGeneratedAt: generatedAt, updated: true };
     },
   } satisfies Pick<CommentaryRepository, 'findForCommentary' | 'completeCommentary'>;
 
@@ -95,6 +99,7 @@ test('uses a cached ball without reading MongoDB', async () => {
     completeCommentary: async (_id: string, commentary: string, generatedAt: Date) => ({
       commentary,
       commentaryGeneratedAt: generatedAt,
+      updated: true,
     }),
   } satisfies Pick<CommentaryRepository, 'findForCommentary' | 'completeCommentary'>;
   const cache: RecentBallCache = {
@@ -110,4 +115,34 @@ test('uses a cached ball without reading MongoDB', async () => {
   await worker.processBall(event);
 
   assert.equal(generated, true);
+});
+
+test('broadcasts newly persisted commentary once and preserves its ball sequence', async () => {
+  let attempts = 0;
+  const broadcasts: Array<{ matchId: string; ballSeq: number; text: string }> = [];
+  const repository = {
+    findForCommentary: async () => makeBall('pending'),
+    completeCommentary: async (_id: string, commentary: string, generatedAt: Date) => {
+      attempts += 1;
+      return {
+        commentary,
+        commentaryGeneratedAt: generatedAt,
+        updated: attempts === 1,
+      };
+    },
+  } satisfies Pick<CommentaryRepository, 'findForCommentary' | 'completeCommentary'>;
+  const worker = new CommentaryWorker(
+    repository,
+    makeCache(makeBall('pending')),
+    async () => [],
+    undefined,
+    (event) => broadcasts.push(event),
+  );
+
+  await worker.processBall(event);
+  await worker.processBall(event);
+
+  assert.deepEqual(broadcasts, [
+    { matchId: 'demo', ballSeq: 1, text: 'The batter takes a single.' },
+  ]);
 });

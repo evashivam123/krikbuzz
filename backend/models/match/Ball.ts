@@ -7,7 +7,7 @@ export interface BallDocumentData extends SimulatedBall {
   commentaryGeneratedAt?: Date | null;
   batsman: string | null;
   bowler: string | null;
-  scoreAfterDelivery: { runs: number; wickets: number };
+  scoreAfterDelivery: { runs: number; wickets: number; legalBalls: number };
 }
 
 export interface StoredBall extends BallDocumentData {
@@ -43,6 +43,7 @@ const ballSchema = new Schema<BallDocumentData>(
     scoreAfterDelivery: {
       runs: { type: Number, required: true },
       wickets: { type: Number, required: true },
+      legalBalls: { type: Number, required: true },
     },
     isWicket: { type: Boolean, required: true },
     isLegal: { type: Boolean, required: true },

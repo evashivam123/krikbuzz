@@ -15,6 +15,8 @@ import { createSqsClient } from './delivery/commentary/SqsClient.js';
 import { SqsConsumer } from './delivery/commentary/SqsConsumer.js';
 import { MatchDelivery } from './delivery/match/MatchDelivery.js';
 import { SnsPublisher } from './delivery/match/SnsPublisher.js';
+import { MatchWebSocketHub } from './delivery/match/MatchWebSocketHub.js';
+import { MatchWebSocketGateway } from './delivery/match/MatchWebSocketGateway.js';
 import { createRedisClient, connectToRedis } from './config/redis.js';
 import { MatchRepository } from './repository/match/MatchRepository.js';
 import { OutboxRepository } from './repository/match/OutboxRepository.js';
@@ -133,6 +135,7 @@ async function startServer(): Promise<void> {
   let ballScheduler: BallScheduler | undefined;
   let outboxWorker: OutboxWorker | undefined;
   let commentaryConsumer: SqsConsumer | undefined;
+  let webSocketHub: MatchWebSocketHub | undefined;
 
   try {
     redisClient = createRedisClient(redisUrl);
@@ -152,7 +155,12 @@ async function startServer(): Promise<void> {
     );
     await matchRepository.initialize();
     publisher = new SnsPublisher(awsRegion, snsTopicArn);
-    ballScheduler = new BallScheduler(matchRepository, ballIntervalMs);
+    webSocketHub = new MatchWebSocketHub();
+    ballScheduler = new BallScheduler(
+      matchRepository,
+      ballIntervalMs,
+      (event) => webSocketHub?.broadcastBall(event),
+    );
     outboxWorker = new OutboxWorker(new OutboxRepository(), publisher);
     sqsClient = createSqsClient(awsRegion);
     commentaryConsumer = new SqsConsumer(
@@ -161,6 +169,8 @@ async function startServer(): Promise<void> {
         new CommentaryRepository(),
         recentBallCache,
         (matchId) => matchRepository.loadRecentBalls(matchId),
+        undefined,
+        (event) => webSocketHub?.broadcastCommentary(event),
       ),
       {
         queueUrl: commentaryQueueUrl,
@@ -170,6 +180,7 @@ async function startServer(): Promise<void> {
     );
 
     server = createApp(jwtSecret, matchRepository).listen(port);
+    new MatchWebSocketGateway(webSocketHub, matchRepository).attach(server);
     await new Promise<void>((resolve, reject) => {
       server!.once('listening', resolve);
       server!.once('error', reject);
@@ -192,6 +203,7 @@ async function startServer(): Promise<void> {
         await ballScheduler?.stop();
         await outboxWorker?.stop();
         await commentaryConsumer?.stop();
+        await webSocketHub?.close();
         if (server?.listening) {
           await new Promise<void>((resolve, reject) => {
             server!.close((error) => (error ? reject(error) : resolve()));
@@ -213,6 +225,7 @@ async function startServer(): Promise<void> {
     await ballScheduler?.stop();
     await outboxWorker?.stop();
     await commentaryConsumer?.stop();
+    await webSocketHub?.close();
     publisher?.close();
     sqsClient?.destroy();
     await closeRedis(redisClient);

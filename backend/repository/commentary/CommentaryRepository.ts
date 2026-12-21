@@ -7,6 +7,7 @@ export type BallForCommentary = CachedBall & CommentaryBall;
 export interface PersistedCommentary {
   commentary: string;
   commentaryGeneratedAt: Date;
+  updated: boolean;
 }
 
 export class CommentaryRepository {
@@ -36,6 +37,7 @@ export class CommentaryRepository {
       return {
         commentary: updatedBall.commentary!,
         commentaryGeneratedAt: updatedBall.commentaryGeneratedAt ?? generatedAt,
+        updated: true,
       };
     }
 
@@ -55,6 +57,7 @@ export class CommentaryRepository {
       return {
         commentary: existingBall.commentary,
         commentaryGeneratedAt: existingBall.commentaryGeneratedAt ?? generatedAt,
+        updated: false,
       };
     }
 

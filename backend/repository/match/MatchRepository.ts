@@ -1,4 +1,5 @@
 import mongoose from 'mongoose';
+import type { ClientSession } from 'mongoose';
 import { BallModel } from '../../models/match/Ball.js';
 import { MatchStateModel } from '../../models/match/MatchState.js';
 import { OutboxEventModel, type BallGeneratedEvent } from '../../models/match/OutboxEvent.js';
@@ -18,6 +19,11 @@ import {
 import { RecentBallCacheService } from '../../application/match/RecentBallCacheService.js';
 
 const SEQUENCE_ID = 'ball-sequence';
+
+export interface MatchDashboardView {
+  dashboard: MatchDashboard;
+  recentBalls: CachedBall[];
+}
 
 export class MatchRepository {
   constructor(
@@ -53,6 +59,90 @@ export class MatchRepository {
     return this.dashboardCache.getOrLoad(matchId, () => this.loadDashboard(matchId));
   }
 
+  async getDashboardWithRecentBalls(matchId: string): Promise<MatchDashboardView | null> {
+    const [dashboard, cachedBalls] = await Promise.all([
+      this.getDashboard(matchId),
+      this.readRecentBallsCache(matchId),
+    ]);
+
+    if (!dashboard) {
+      return null;
+    }
+
+    if (this.isRecentBallCacheComplete(dashboard, cachedBalls)) {
+      return { dashboard, recentBalls: cachedBalls };
+    }
+
+    return this.loadConsistentDashboardView(matchId);
+  }
+
+  async listMatchIds(): Promise<string[]> {
+    const matches = await MatchStateModel.find().select('_id').lean().exec();
+    return matches.map((match) => match._id);
+  }
+
+  async hasMatch(matchId: string): Promise<boolean> {
+    return (await MatchStateModel.exists({ _id: matchId }).exec()) !== null;
+  }
+
+  async getLatestBallSequence(matchId: string): Promise<number> {
+    const latestBall = await BallModel.findOne({ matchId })
+      .sort({ seq: -1 })
+      .select('seq')
+      .lean()
+      .exec();
+    return latestBall?.seq ?? 0;
+  }
+
+  async getBallHistory(matchId: string, since: number): Promise<CachedBall[]> {
+    const through = await this.getLatestBallSequence(matchId);
+    const cached = await this.getCompleteCachedRange(matchId, since, through);
+    if (cached) {
+      return cached;
+    }
+
+    const balls = await BallModel.find({ matchId, seq: { $gt: since } })
+      .sort({ seq: 1 })
+      .lean<StoredBall[]>()
+      .exec();
+    return Promise.all(balls.map((ball) => this.toCachedBall(ball)));
+  }
+
+  async *iterateBallHistory(
+    matchId: string,
+    since: number,
+    through: number,
+    batchSize = 250,
+  ): AsyncGenerator<CachedBall> {
+    if (through <= since) {
+      return;
+    }
+
+    const cached = await this.getCompleteCachedRange(matchId, since, through);
+    if (cached) {
+      for (const ball of cached) {
+        yield ball;
+      }
+      return;
+    }
+
+    const cursor = BallModel.find({
+      matchId,
+      seq: { $gt: since, $lte: through },
+    })
+      .sort({ seq: 1 })
+      .lean<StoredBall[]>()
+      .cursor({ batchSize });
+
+    try {
+      for await (const ball of cursor) {
+        yield await this.toCachedBall(ball);
+      }
+    } finally {
+      await cursor.close();
+    }
+  }
+
   async loadRecentBalls(matchId: string): Promise<CachedBall[]> {
     const balls = await BallModel.find({ matchId })
       .sort({ seq: -1 })
@@ -60,7 +150,11 @@ export class MatchRepository {
       .lean<StoredBall[]>()
       .exec();
 
-    return Promise.all(balls.map(async (ball) => ({
+    return Promise.all(balls.map((ball) => this.toCachedBall(ball)));
+  }
+
+  private async toCachedBall(ball: StoredBall, session?: ClientSession): Promise<CachedBall> {
+    return {
       ballId: ball._id.toString(),
       matchId: ball.matchId,
       matchCycle: ball.matchCycle,
@@ -73,7 +167,7 @@ export class MatchRepository {
       extraType: ball.extraType,
       batsman: ball.batsman ?? null,
       bowler: ball.bowler ?? null,
-      scoreAfterDelivery: ball.scoreAfterDelivery ?? await this.loadHistoricalScore(ball),
+      scoreAfterDelivery: ball.scoreAfterDelivery ?? await this.loadHistoricalScore(ball, session),
       isWicket: ball.isWicket,
       isLegal: ball.isLegal,
       commentary: ball.commentary ?? null,
@@ -81,10 +175,12 @@ export class MatchRepository {
       commentaryGeneratedAt: ball.commentaryGeneratedAt?.toISOString() ?? null,
       createdAt: ball.createdAt.toISOString(),
       updatedAt: ball.updatedAt.toISOString(),
-    })));
+    };
   }
 
-  async generateBall(): Promise<BallGeneratedEvent> {
+  async generateBall(
+    onCommitted?: (event: BallGeneratedEvent) => void,
+  ): Promise<BallGeneratedEvent> {
     const session = await mongoose.startSession();
     let committedEvent: BallGeneratedEvent | undefined;
     let committedBall: CachedBall | undefined;
@@ -166,6 +262,12 @@ export class MatchRepository {
       throw new Error('Ball transaction completed without producing an event');
     }
 
+    try {
+      onCommitted?.(committedEvent);
+    } catch (error: unknown) {
+      console.error(`Unable to broadcast committed ball seq=${committedEvent.seq}:`, error);
+    }
+
     if (committedBall) {
       try {
         await this.recentBallCache.cacheBall(committedBall);
@@ -204,10 +306,147 @@ export class MatchRepository {
     return dashboard;
   }
 
+  private async loadConsistentDashboardView(
+    matchId: string,
+  ): Promise<MatchDashboardView | null> {
+    const session = await mongoose.startSession();
+    const viewRef: { current: MatchDashboardView | null } = { current: null };
+
+    try {
+      await session.withTransaction(async () => {
+        const state = await MatchStateModel.findById(matchId)
+          .session(session)
+          .lean<MatchSnapshot & { updatedAt?: Date }>()
+          .exec();
+        if (!state) {
+          viewRef.current = null;
+          return;
+        }
+
+        const latestBall = await BallModel.findOne({ matchId })
+          .sort({ seq: -1 })
+          .select('seq')
+          .session(session)
+          .lean<{ seq: number }>()
+          .exec();
+        const recentDocuments = await BallModel.find({ matchId })
+          .sort({ seq: -1 })
+          .limit(this.recentBallsLimit)
+          .session(session)
+          .lean<StoredBall[]>()
+          .exec();
+        const recentBalls = await Promise.all(
+          recentDocuments.map((ball) => this.toCachedBall(ball, session)),
+        );
+        const snapshot: MatchSnapshot = {
+          _id: state._id,
+          matchCycle: state.matchCycle,
+          innings: state.innings,
+          team1: state.team1,
+          team2: state.team2,
+          runs: state.runs,
+          wickets: state.wickets,
+          legalDeliveries: state.legalDeliveries,
+          overs: state.overs,
+          target: state.target,
+          inningsOneRuns: state.inningsOneRuns,
+          lastResult: state.lastResult,
+        };
+        viewRef.current = {
+          dashboard: createMatchDashboard(
+            snapshot,
+            latestBall?.seq ?? 0,
+            state.updatedAt ?? new Date(),
+          ),
+          recentBalls,
+        };
+      });
+    } finally {
+      await session.endSession();
+    }
+
+    const view = viewRef.current;
+    if (view) {
+      try {
+        await this.recentBallCache.rebuild(matchId, view.recentBalls);
+      } catch (error: unknown) {
+        console.warn(`Unable to rebuild recent-ball cache for match '${matchId}':`, error);
+      }
+      await this.dashboardCache.setIfNewer(view.dashboard);
+    }
+
+    return view;
+  }
+
+  private async readRecentBallsCache(matchId: string): Promise<CachedBall[]> {
+    try {
+      return await this.recentBallCache.getRecentBalls(matchId);
+    } catch (error: unknown) {
+      console.warn(`Unable to read recent-ball cache for match '${matchId}':`, error);
+      return [];
+    }
+  }
+
+  private isRecentBallCacheComplete(
+    dashboard: MatchDashboard,
+    balls: CachedBall[],
+  ): boolean {
+    const expectedCount = Math.min(this.recentBallsLimit, dashboard.latestBallSequence);
+    if (balls.length !== expectedCount) {
+      return false;
+    }
+
+    return balls.every(
+      (ball, index) =>
+        ball.matchId === dashboard.matchId &&
+        ball.seq === dashboard.latestBallSequence - index,
+    );
+  }
+
+  private async getCompleteCachedRange(
+    matchId: string,
+    since: number,
+    through: number,
+  ): Promise<CachedBall[] | null> {
+    const expectedCount = through - since;
+    if (expectedCount <= 0) {
+      return [];
+    }
+    if (expectedCount > this.recentBallsLimit) {
+      return null;
+    }
+
+    try {
+      const recentBalls = await this.recentBallCache.getRecentBalls(matchId);
+      const requested = recentBalls
+        .filter((ball) => ball.seq > since && ball.seq <= through)
+        .sort((left, right) => left.seq - right.seq);
+      if (
+        requested.length !== expectedCount ||
+        requested.some((ball, index) => ball.seq !== since + index + 1)
+      ) {
+        return null;
+      }
+
+      return requested;
+    } catch (error: unknown) {
+      console.warn(`Unable to read ball history cache for match '${matchId}':`, error);
+      return null;
+    }
+  }
+
   private async loadHistoricalScore(
-    ball: Pick<StoredBall, 'matchId' | 'matchCycle' | 'innings' | 'seq' | 'runs' | 'isWicket'>,
-  ): Promise<{ runs: number; wickets: number }> {
-    const [score] = await BallModel.aggregate<{ runs: number; wickets: number }>([
+    ball: Pick<
+      StoredBall,
+      'matchId' | 'matchCycle' | 'innings' | 'seq' | 'runs' | 'isWicket' | 'isLegal'
+    >,
+    session?: ClientSession,
+  ): Promise<{ runs: number; wickets: number; legalBalls: number }> {
+    let aggregate = BallModel.aggregate<{
+      runs: number;
+      wickets: number;
+      legalBalls: number;
+    }>([
       {
         $match: {
           matchId: ball.matchId,
@@ -223,11 +462,24 @@ export class MatchRepository {
           wickets: {
             $sum: { $cond: ['$isWicket', 1, 0] },
           },
+          legalBalls: {
+            $sum: { $cond: ['$isLegal', 1, 0] },
+          },
         },
       },
-    ]).exec();
+    ]);
+    if (session) {
+      aggregate = aggregate.session(session);
+    }
+    const [score] = await aggregate.exec();
 
-    return score ?? { runs: ball.runs, wickets: Number(ball.isWicket) };
+    return (
+      score ?? {
+        runs: ball.runs,
+        wickets: Number(ball.isWicket),
+        legalBalls: Number(ball.isLegal),
+      }
+    );
   }
 
   private async rebuildCachesBestEffort(matchId: string): Promise<void> {

@@ -37,7 +37,7 @@ export interface SimulatedBall {
   extraType: 'wide' | 'no-ball' | null;
   batsman: string | null;
   bowler: string | null;
-  scoreAfterDelivery: { runs: number; wickets: number };
+  scoreAfterDelivery: { runs: number; wickets: number; legalBalls: number };
   isWicket: boolean;
   isLegal: boolean;
   createdAt?: Date;
@@ -109,7 +109,11 @@ export function simulateNextBall(
     extraType: outcome === 'wide' || outcome === 'no-ball' ? outcome : null,
     batsman: null,
     bowler: null,
-    scoreAfterDelivery: { runs: runsAfterBall, wickets: wicketsAfterBall },
+    scoreAfterDelivery: {
+      runs: runsAfterBall,
+      wickets: wicketsAfterBall,
+      legalBalls: legalDeliveriesAfterBall,
+    },
     isWicket,
     isLegal,
   };

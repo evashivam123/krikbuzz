@@ -20,12 +20,19 @@ export interface RecentBallCache {
   rebuild(matchId: string, balls: CachedBall[]): Promise<void>;
 }
 
+export interface CommentaryBroadcast {
+  matchId: string;
+  ballSeq: number;
+  text: string;
+}
+
 export class CommentaryWorker {
   constructor(
     private readonly repository: CommentaryRepository,
     private readonly recentBallCache: RecentBallCache,
     private readonly loadRecentBalls: (matchId: string) => Promise<CachedBall[]>,
     private readonly commentaryGenerator: CommentaryGeneratorFunction = generateCommentary,
+    private readonly broadcastCommentary: (event: CommentaryBroadcast) => void = () => {},
   ) {}
 
   async processBall(event: Pick<BallGeneratedEvent, 'ballId' | 'matchId' | 'seq'>): Promise<void> {
@@ -56,6 +63,18 @@ export class CommentaryWorker {
         ? ball.commentary
         : await this.commentaryGenerator(ball);
     const persisted = await this.repository.completeCommentary(event.ballId, commentary, new Date());
+    if (persisted.updated) {
+      try {
+        this.broadcastCommentary({
+          matchId: event.matchId,
+          ballSeq: event.seq,
+          text: persisted.commentary,
+        });
+      } catch (error: unknown) {
+        console.error(`Unable to broadcast commentary for ball seq=${event.seq}:`, error);
+      }
+    }
+
     try {
       await this.recentBallCache.updateCommentary(
         event.matchId,

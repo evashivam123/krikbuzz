@@ -1,4 +1,5 @@
 import type { MatchRepository } from '../../repository/match/MatchRepository.js';
+import type { BallGeneratedEvent } from '../../models/match/OutboxEvent.js';
 
 export class BallScheduler {
   private timer: NodeJS.Timeout | undefined;
@@ -7,6 +8,7 @@ export class BallScheduler {
   constructor(
     private readonly repository: MatchRepository,
     private readonly intervalMs: number,
+    private readonly onBallCommitted: (event: BallGeneratedEvent) => void = () => {},
   ) {}
 
   start(): void {
@@ -33,7 +35,7 @@ export class BallScheduler {
       return;
     }
 
-    this.inFlight = this.repository.generateBall()
+    this.inFlight = this.repository.generateBall(this.onBallCommitted)
       .then((event) => {
         console.info(`Generated ball seq=${event.seq} matchCycle=${event.matchCycle}`);
       })
