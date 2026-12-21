@@ -24,15 +24,28 @@ import { CommentaryRepository } from './repository/commentary/CommentaryReposito
 import { AuthRepository } from './repository/auth/AuthRepository.js';
 import { AuthRouter } from './router/AuthRouter.js';
 import { MatchRouter } from './router/match/MatchRouter.js';
+import { MatchSimulationApplication } from './application/match/MatchSimulationApplication.js';
+import { authenticate, authorizeRoles } from './middleware/authentication.js';
 import type { Redis } from 'ioredis';
 
-export function createApp(jwtSecret: string, matchRepository: MatchRepository) {
+export function createApp(
+  jwtSecret: string,
+  matchRepository: MatchRepository,
+  ballScheduler: BallScheduler,
+) {
   const app = express();
   const authApplication = new AuthApplication(new AuthRepository(), jwtSecret);
   const authDelivery = new AuthDelivery(authApplication);
   const authRouter = new AuthRouter(authDelivery);
-  const matchDelivery = new MatchDelivery(new DashboardApplication(matchRepository));
-  const matchRouter = new MatchRouter(matchDelivery);
+  const matchDelivery = new MatchDelivery(
+    new DashboardApplication(matchRepository),
+    new MatchSimulationApplication(ballScheduler),
+  );
+  const matchRouter = new MatchRouter(
+    matchDelivery,
+    authenticate(jwtSecret),
+    authorizeRoles('admin'),
+  );
 
   app.use(express.json({ limit: '10kb' }));
   app.use('/api/auth', authRouter.router);
@@ -141,6 +154,7 @@ async function startServer(): Promise<void> {
     redisClient = createRedisClient(redisUrl);
     void connectToRedis(redisClient);
     await connectToDatabase(mongoUri);
+    await new AuthRepository().migrateMissingRoles();
 
     const dashboardCache = new DashboardCacheService(redisClient, matchCacheTtlSeconds);
     const recentBallCache = new RecentBallCacheService(
@@ -179,7 +193,7 @@ async function startServer(): Promise<void> {
       },
     );
 
-    server = createApp(jwtSecret, matchRepository).listen(port);
+    server = createApp(jwtSecret, matchRepository, ballScheduler).listen(port);
     new MatchWebSocketGateway(webSocketHub, matchRepository).attach(server);
     await new Promise<void>((resolve, reject) => {
       server!.once('listening', resolve);

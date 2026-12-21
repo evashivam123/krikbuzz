@@ -1,8 +1,12 @@
 import type { RequestHandler } from 'express';
 import { DashboardApplication } from '../../application/match/DashboardApplication.js';
+import { MatchSimulationApplication } from '../../application/match/MatchSimulationApplication.js';
 
 export class MatchDelivery {
-  constructor(private readonly application: DashboardApplication) {}
+  constructor(
+    private readonly application: DashboardApplication,
+    private readonly simulationApplication: MatchSimulationApplication,
+  ) {}
 
   getMatches: RequestHandler = async (_request, response) => {
     const matches = await this.application.getMatches();
@@ -56,5 +60,16 @@ export class MatchDelivery {
 
     const balls = await this.application.getBallHistory(matchId, since);
     response.status(200).json({ balls });
+  };
+
+  simulate: RequestHandler = async (request, response) => {
+    const matchId = request.params.matchId;
+    if (typeof matchId !== 'string') {
+      response.status(400).json({ error: 'Invalid match ID' });
+      return;
+    }
+
+    const ball = await this.simulationApplication.simulate(matchId);
+    response.status(200).json({ ball });
   };
 }

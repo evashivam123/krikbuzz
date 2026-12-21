@@ -7,7 +7,8 @@
     "build": "tsc",
     "dev": "tsx watch server.ts",
     "start": "node dist/server.js",
-    "test": "tsx --test application/match/CricketSimulator.test.ts application/match/DashboardCacheService.test.ts application/commentary/CommentaryGenerator.test.ts application/commentary/CommentaryWorker.test.ts delivery/match/MatchWebSocketHub.test.ts"
+    "seed:admin": "tsx scripts/seedAdmin.ts",
+    "test": "tsx --test application/auth/AuthApplication.test.ts application/match/BallScheduler.test.ts application/match/CricketSimulator.test.ts application/match/DashboardCacheService.test.ts application/commentary/CommentaryGenerator.test.ts application/commentary/CommentaryWorker.test.ts delivery/match/MatchWebSocketHub.test.ts middleware/authentication.test.ts models/User.test.ts"
   },
   "keywords": [],
   "author": "",

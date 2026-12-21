@@ -1,7 +1,25 @@
 import bcrypt from 'bcryptjs';
 import jwt from 'jsonwebtoken';
-import { AuthRepository } from '../../repository/auth/AuthRepository.js';
 import { HttpError } from '../../errors/HttpError.js';
+import type { UserRole } from '../../models/User.js';
+
+interface AuthUser {
+  _id: { toString(): string };
+  name: string;
+  email: string;
+  passwordHash: string;
+  role: UserRole;
+}
+
+interface AuthRepositoryPort {
+  findByEmail(email: string): Promise<AuthUser | null>;
+  createUser(input: {
+    name: string;
+    email: string;
+    passwordHash: string;
+    role: UserRole;
+  }): Promise<AuthUser>;
+}
 
 interface Credentials {
   email: string;
@@ -14,7 +32,7 @@ interface SignupInput extends Credentials {
 
 export class AuthApplication {
   constructor(
-    private readonly repository: AuthRepository,
+    private readonly repository: AuthRepositoryPort,
     private readonly jwtSecret: string,
   ) {}
 
@@ -27,11 +45,11 @@ export class AuthApplication {
     }
 
     const passwordHash = await bcrypt.hash(password, 12);
-    const user = await this.repository.createUser({ name, email, passwordHash });
+    const user = await this.repository.createUser({ name, email, passwordHash, role: 'fan' });
 
     return {
-      user: { id: user._id.toString(), name: user.name, email: user.email },
-      token: this.createToken(user._id.toString(), user.email),
+      user: { id: user._id.toString(), name: user.name, email: user.email, role: user.role },
+      token: this.createToken(user._id.toString(), user.email, user.role),
     };
   }
 
@@ -45,13 +63,16 @@ export class AuthApplication {
     }
 
     return {
-      user: { id: user._id.toString(), name: user.name, email: user.email },
-      token: this.createToken(user._id.toString(), user.email),
+      user: { id: user._id.toString(), name: user.name, email: user.email, role: user.role },
+      token: this.createToken(user._id.toString(), user.email, user.role),
     };
   }
 
-  private createToken(userId: string, email: string): string {
-    return jwt.sign({ email }, this.jwtSecret, { subject: userId, expiresIn: '1h' });
+  private createToken(userId: string, email: string, role: 'fan' | 'admin'): string {
+    return jwt.sign({ id: userId, email, role }, this.jwtSecret, {
+      subject: userId,
+      expiresIn: '1h',
+    });
   }
 }
 

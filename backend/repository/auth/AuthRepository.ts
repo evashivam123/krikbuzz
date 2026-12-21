@@ -6,7 +6,7 @@ export class AuthRepository {
     return UserModel.findOne({ email }).select('+passwordHash').exec();
   }
 
-  async createUser(input: Pick<UserRecord, 'name' | 'email' | 'passwordHash'>) {
+  async createUser(input: Pick<UserRecord, 'name' | 'email' | 'passwordHash' | 'role'>) {
     try {
       return await UserModel.create(input);
     } catch (error: unknown) {
@@ -16,6 +16,21 @@ export class AuthRepository {
 
       throw error;
     }
+  }
+
+  async migrateMissingRoles(): Promise<void> {
+    await UserModel.updateMany(
+      { $or: [{ role: { $exists: false } }, { role: null }] },
+      { $set: { role: 'fan' } },
+    ).exec();
+  }
+
+  async seedAdmin(input: Pick<UserRecord, 'name' | 'email' | 'passwordHash'>): Promise<void> {
+    await UserModel.updateOne(
+      { email: input.email },
+      { $set: { ...input, role: 'admin' } },
+      { upsert: true },
+    ).exec();
   }
 }
 
