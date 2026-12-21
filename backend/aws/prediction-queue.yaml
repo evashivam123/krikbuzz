@@ -1,0 +1,51 @@
+AWSTemplateFormatVersion: '2010-09-09'
+Description: Prediction settlement queue subscribed to completed-over events.
+
+Parameters:
+  SnsTopicArn:
+    Type: String
+    Description: ARN of the existing match events SNS topic.
+
+Resources:
+  PredictionQueue:
+    Type: AWS::SQS::Queue
+    Properties:
+      QueueName: prediction-queue
+      ReceiveMessageWaitTimeSeconds: 20
+      VisibilityTimeout: 60
+
+  PredictionQueuePolicy:
+    Type: AWS::SQS::QueuePolicy
+    Properties:
+      Queues:
+        - !Ref PredictionQueue
+      PolicyDocument:
+        Version: '2012-10-17'
+        Statement:
+          - Effect: Allow
+            Principal:
+              Service: sns.amazonaws.com
+            Action: sqs:SendMessage
+            Resource: !GetAtt PredictionQueue.Arn
+            Condition:
+              ArnEquals:
+                aws:SourceArn: !Ref SnsTopicArn
+
+  PredictionSubscription:
+    Type: AWS::SNS::Subscription
+    DependsOn: PredictionQueuePolicy
+    Properties:
+      TopicArn: !Ref SnsTopicArn
+      Protocol: sqs
+      Endpoint: !GetAtt PredictionQueue.Arn
+      RawMessageDelivery: true
+      FilterPolicyScope: MessageAttributes
+      FilterPolicy:
+        eventType:
+          - OVER_COMPLETED
+
+Outputs:
+  PredictionQueueUrl:
+    Value: !Ref PredictionQueue
+  PredictionQueueArn:
+    Value: !GetAtt PredictionQueue.Arn

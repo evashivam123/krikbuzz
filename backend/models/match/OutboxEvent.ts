@@ -20,9 +20,21 @@ export interface BallGeneratedEvent {
   createdAt: string;
 }
 
+export interface OverCompletedEvent {
+  eventType: 'OVER_COMPLETED';
+  matchId: string;
+  matchCycle: number;
+  innings: 1 | 2;
+  over: number;
+  totalRuns: number;
+  lastBallSeq: number;
+}
+
+export type MatchOutboxEvent = BallGeneratedEvent | OverCompletedEvent;
+
 export interface OutboxEventRecord {
   _id: Types.ObjectId;
-  event: BallGeneratedEvent;
+  event: MatchOutboxEvent;
   status: 'pending' | 'processing' | 'published';
   attempts: number;
   nextAttemptAt: Date;

@@ -73,7 +73,9 @@ export class SqsConsumer {
   private async processMessage(message: Message): Promise<void> {
     try {
       const event = parseBallEvent(message.Body);
-      await this.worker.processBall(event);
+      if (event) {
+        await this.worker.processBall(event);
+      }
 
       if (!message.ReceiptHandle) {
         throw new Error('SQS message has no receipt handle');
@@ -96,7 +98,7 @@ export class SqsConsumer {
 
 function parseBallEvent(
   body: string | undefined,
-): Pick<BallGeneratedEvent, 'ballId' | 'matchId' | 'seq'> {
+): Pick<BallGeneratedEvent, 'ballId' | 'matchId' | 'seq'> | null {
   if (!body) {
     throw new Error('SQS message has an empty body');
   }
@@ -106,8 +108,11 @@ function parseBallEvent(
     payload = JSON.parse(payload.Message);
   }
 
-  if (!isObject(payload) || payload.eventType !== 'BALL_GENERATED') {
+  if (!isObject(payload)) {
     throw new Error('SQS message is not a BALL_GENERATED event');
+  }
+  if (payload.eventType !== 'BALL_GENERATED') {
+    return null;
   }
 
   if (

@@ -11,6 +11,7 @@ export interface MatchDashboard {
   wickets: number;
   overs: string;
   legalDeliveries: number;
+  currentOverStarted: boolean;
   currentRunRate: number;
   target: number | null;
   requiredRunRate: number | null;
@@ -44,11 +45,29 @@ export class DashboardCacheService {
     matchId: string,
     loadFromDatabase: () => Promise<MatchDashboard | null>,
   ): Promise<MatchDashboard | null> {
+    const cached = await this.getCached(matchId);
+    if (cached) {
+      return cached;
+    }
+
+    const dashboard = await loadFromDatabase();
+    if (dashboard) {
+      await this.setIfNewer(dashboard);
+    }
+    return dashboard;
+  }
+
+  async getCached(matchId: string): Promise<MatchDashboard | null> {
     try {
       const cached = await this.redis.get(dashboardKey(matchId));
       if (cached) {
         try {
-          return JSON.parse(cached) as MatchDashboard;
+          const dashboard = JSON.parse(cached) as MatchDashboard;
+          return dashboard.matchId === matchId &&
+            Number.isSafeInteger(dashboard.matchCycle) &&
+            Number.isSafeInteger(dashboard.latestBallSequence)
+            ? dashboard
+            : null;
         } catch (error: unknown) {
           console.warn(`Invalid dashboard cache for match '${matchId}':`, error);
           await this.redis.del(dashboardKey(matchId));
@@ -57,12 +76,7 @@ export class DashboardCacheService {
     } catch (error: unknown) {
       console.warn(`Unable to read dashboard cache for match '${matchId}':`, error);
     }
-
-    const dashboard = await loadFromDatabase();
-    if (dashboard) {
-      await this.setIfNewer(dashboard);
-    }
-    return dashboard;
+    return null;
   }
 
   async setIfNewer(dashboard: MatchDashboard): Promise<boolean> {
@@ -101,6 +115,7 @@ export function createMatchDashboard(
     wickets: state.wickets,
     overs: state.overs,
     legalDeliveries: state.legalDeliveries,
+    currentOverStarted: state.currentOverStarted ?? false,
     currentRunRate: oversFaced > 0 ? roundRate(state.runs / oversFaced) : 0,
     target: state.target,
     requiredRunRate:

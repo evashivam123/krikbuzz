@@ -26,6 +26,8 @@ test('simulation route is admin-only while match reads remain public', async () 
     getBallHistory: sendOk,
     getDashboard: sendOk,
     getMatch: sendOk,
+    getLeaderboard: sendOk,
+    submit: sendOk,
     simulate: (_request: Request, response: Response) => {
       simulationCalls += 1;
       response.status(200).json({ ok: true });
@@ -34,7 +36,12 @@ test('simulation route is admin-only while match reads remain public', async () 
   const app = express();
   app.use(
     '/api/matches',
-    new MatchRouter(handlers, authenticate(secret), authorizeRoles('admin')).router,
+    new MatchRouter(
+      handlers,
+      handlers,
+      authenticate(secret),
+      authorizeRoles('admin'),
+    ).router,
   );
   const server = app.listen(0, '127.0.0.1');
   await new Promise<void>((resolve) => server.once('listening', resolve));
@@ -54,12 +61,20 @@ test('simulation route is admin-only while match reads remain public', async () 
     });
     const publicDashboard = await fetch(`${baseUrl}/demo`);
     const publicHistory = await fetch(`${baseUrl}/demo/balls`);
+    const publicLeaderboard = await fetch(`${baseUrl}/demo/leaderboard`);
+    const unauthenticatedPrediction = await fetch(`${baseUrl}/demo/predictions`, {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({ innings: 1, over: 1, bucket: '0-5' }),
+    });
 
     assert.equal(unauthenticated.status, 401);
     assert.equal(fan.status, 403);
     assert.equal(admin.status, 200);
     assert.equal(publicDashboard.status, 200);
     assert.equal(publicHistory.status, 200);
+    assert.equal(publicLeaderboard.status, 200);
+    assert.equal(unauthenticatedPrediction.status, 401);
     assert.equal(simulationCalls, 1);
   } finally {
     await new Promise<void>((resolve, reject) => {

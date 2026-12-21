@@ -1,5 +1,5 @@
 import { PublishCommand, SNSClient } from '@aws-sdk/client-sns';
-import type { BallGeneratedEvent } from '../../models/match/OutboxEvent.js';
+import type { MatchOutboxEvent } from '../../models/match/OutboxEvent.js';
 
 export class SnsPublisher {
   private readonly client: SNSClient;
@@ -11,7 +11,7 @@ export class SnsPublisher {
     this.client = new SNSClient({ region });
   }
 
-  async publish(event: BallGeneratedEvent): Promise<void> {
+  async publish(event: MatchOutboxEvent): Promise<void> {
     await this.client.send(
       new PublishCommand({
         TopicArn: this.topicArn,

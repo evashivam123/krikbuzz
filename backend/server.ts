@@ -26,12 +26,19 @@ import { AuthRouter } from './router/AuthRouter.js';
 import { MatchRouter } from './router/match/MatchRouter.js';
 import { MatchSimulationApplication } from './application/match/MatchSimulationApplication.js';
 import { authenticate, authorizeRoles } from './middleware/authentication.js';
+import { PredictionApplication } from './application/predictions/PredictionApplication.js';
+import { PredictionCacheService } from './application/predictions/PredictionCacheService.js';
+import { PredictionSettlementWorker } from './application/predictions/PredictionSettlementWorker.js';
+import { PredictionDelivery } from './delivery/predictions/PredictionDelivery.js';
+import { PredictionSqsConsumer } from './delivery/predictions/PredictionSqsConsumer.js';
+import { PredictionRepository } from './repository/predictions/PredictionRepository.js';
 import type { Redis } from 'ioredis';
 
 export function createApp(
   jwtSecret: string,
   matchRepository: MatchRepository,
   ballScheduler: BallScheduler,
+  predictionApplication: PredictionApplication,
 ) {
   const app = express();
   const authApplication = new AuthApplication(new AuthRepository(), jwtSecret);
@@ -41,8 +48,10 @@ export function createApp(
     new DashboardApplication(matchRepository),
     new MatchSimulationApplication(ballScheduler),
   );
+  const predictionDelivery = new PredictionDelivery(predictionApplication);
   const matchRouter = new MatchRouter(
     matchDelivery,
+    predictionDelivery,
     authenticate(jwtSecret),
     authorizeRoles('admin'),
   );
@@ -89,10 +98,12 @@ async function startServer(): Promise<void> {
   const awsRegion = process.env.AWS_REGION;
   const snsTopicArn = process.env.SNS_TOPIC_ARN;
   const commentaryQueueUrl = process.env.COMMENTARY_QUEUE_URL;
+  const predictionQueueUrl = process.env.PREDICTION_QUEUE_URL;
   const redisUrl = process.env.REDIS_URL ?? 'redis://127.0.0.1:6379';
   const port = Number(process.env.PORT ?? 3000);
   const ballIntervalMs = Number(process.env.BALL_INTERVAL_MS ?? 3000);
   const commentaryWorkerConcurrency = Number(process.env.COMMENTARY_WORKER_CONCURRENCY ?? 5);
+  const predictionWorkerConcurrency = Number(process.env.PREDICTION_WORKER_CONCURRENCY ?? 5);
   const sqsVisibilityTimeout = Number(process.env.SQS_VISIBILITY_TIMEOUT ?? 60);
   const matchCacheTtlSeconds = Number(process.env.MATCH_CACHE_TTL_SECONDS ?? 3600);
   const recentBallsLimit = Number(process.env.RECENT_BALLS_LIMIT ?? 2);
@@ -117,6 +128,10 @@ async function startServer(): Promise<void> {
     throw new Error('COMMENTARY_QUEUE_URL must be set');
   }
 
+  if (!predictionQueueUrl) {
+    throw new Error('PREDICTION_QUEUE_URL must be set');
+  }
+
   if (!Number.isInteger(port) || port < 1 || port > 65535) {
     throw new Error('PORT must be a valid TCP port');
   }
@@ -127,6 +142,10 @@ async function startServer(): Promise<void> {
 
   if (!Number.isSafeInteger(commentaryWorkerConcurrency) || commentaryWorkerConcurrency < 1) {
     throw new Error('COMMENTARY_WORKER_CONCURRENCY must be a positive integer');
+  }
+
+  if (!Number.isSafeInteger(predictionWorkerConcurrency) || predictionWorkerConcurrency < 1) {
+    throw new Error('PREDICTION_WORKER_CONCURRENCY must be a positive integer');
   }
 
   if (!Number.isInteger(sqsVisibilityTimeout) || sqsVisibilityTimeout < 1 || sqsVisibilityTimeout > 43200) {
@@ -148,6 +167,7 @@ async function startServer(): Promise<void> {
   let ballScheduler: BallScheduler | undefined;
   let outboxWorker: OutboxWorker | undefined;
   let commentaryConsumer: SqsConsumer | undefined;
+  let predictionConsumer: PredictionSqsConsumer | undefined;
   let webSocketHub: MatchWebSocketHub | undefined;
 
   try {
@@ -168,6 +188,8 @@ async function startServer(): Promise<void> {
       recentBallsLimit,
     );
     await matchRepository.initialize();
+    const predictionRepository = new PredictionRepository();
+    await predictionRepository.initialize();
     publisher = new SnsPublisher(awsRegion, snsTopicArn);
     webSocketHub = new MatchWebSocketHub();
     ballScheduler = new BallScheduler(
@@ -192,8 +214,29 @@ async function startServer(): Promise<void> {
         visibilityTimeout: sqsVisibilityTimeout,
       },
     );
+    predictionConsumer = new PredictionSqsConsumer(
+      sqsClient,
+      new PredictionSettlementWorker(predictionRepository, (event) =>
+        webSocketHub?.broadcastLeaderboard(event),
+      ),
+      {
+        queueUrl: predictionQueueUrl,
+        concurrency: predictionWorkerConcurrency,
+        visibilityTimeout: sqsVisibilityTimeout,
+      },
+    );
 
-    server = createApp(jwtSecret, matchRepository, ballScheduler).listen(port);
+    const predictionApplication = new PredictionApplication(
+      predictionRepository,
+      matchRepository,
+      new PredictionCacheService(redisClient, matchCacheTtlSeconds),
+    );
+    server = createApp(
+      jwtSecret,
+      matchRepository,
+      ballScheduler,
+      predictionApplication,
+    ).listen(port);
     new MatchWebSocketGateway(webSocketHub, matchRepository).attach(server);
     await new Promise<void>((resolve, reject) => {
       server!.once('listening', resolve);
@@ -203,6 +246,7 @@ async function startServer(): Promise<void> {
     ballScheduler.start();
     outboxWorker.start();
     commentaryConsumer.start();
+    predictionConsumer.start();
     console.log(`Server listening on port ${port}`);
 
     let shuttingDown = false;
@@ -217,6 +261,7 @@ async function startServer(): Promise<void> {
         await ballScheduler?.stop();
         await outboxWorker?.stop();
         await commentaryConsumer?.stop();
+        await predictionConsumer?.stop();
         await webSocketHub?.close();
         if (server?.listening) {
           await new Promise<void>((resolve, reject) => {
@@ -239,6 +284,7 @@ async function startServer(): Promise<void> {
     await ballScheduler?.stop();
     await outboxWorker?.stop();
     await commentaryConsumer?.stop();
+    await predictionConsumer?.stop();
     await webSocketHub?.close();
     publisher?.close();
     sqsClient?.destroy();

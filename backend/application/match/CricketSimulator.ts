@@ -23,6 +23,9 @@ export interface MatchSnapshot {
     team2Runs: number;
     completedAt: Date;
   } | null;
+  currentOverStarted?: boolean;
+  currentOverRuns?: number;
+  predictionRevision?: number;
 }
 
 export interface SimulatedBall {
@@ -75,6 +78,9 @@ export function createInitialMatchState(): Omit<MatchSnapshot, '_id'> {
     target: null,
     inningsOneRuns: null,
     lastResult: null,
+    currentOverStarted: false,
+    currentOverRuns: 0,
+    predictionRevision: 0,
   };
 }
 
@@ -122,6 +128,11 @@ export function simulateNextBall(
     wicketsAfterBall >= WICKETS_PER_INNINGS ||
     legalDeliveriesAfterBall >= OVERS_PER_INNINGS * 6 ||
     (state.innings === 2 && state.target !== null && runsAfterBall >= state.target);
+  const overComplete = isLegal && legalDeliveriesAfterBall % 6 === 0;
+  const currentOverStarted = !overComplete && !inningsComplete;
+  const currentOverRuns = currentOverStarted
+    ? (state.currentOverRuns ?? 0) + runs
+    : 0;
 
   const nextState: Omit<MatchSnapshot, '_id'> = {
     matchCycle: state.matchCycle,
@@ -135,6 +146,9 @@ export function simulateNextBall(
     target: state.target,
     inningsOneRuns: state.inningsOneRuns,
     lastResult: state.lastResult,
+    currentOverStarted,
+    currentOverRuns,
+    predictionRevision: state.predictionRevision ?? 0,
   };
 
   if (inningsComplete && state.innings === 1) {

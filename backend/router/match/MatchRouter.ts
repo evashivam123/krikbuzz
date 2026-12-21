@@ -1,6 +1,7 @@
 import { Router } from 'express';
 import { MatchDelivery } from '../../delivery/match/MatchDelivery.js';
 import type { RequestHandler } from 'express';
+import { PredictionDelivery } from '../../delivery/predictions/PredictionDelivery.js';
 
 type MatchRouteHandlers = Pick<
   MatchDelivery,
@@ -12,10 +13,17 @@ export class MatchRouter {
 
   constructor(
     delivery: MatchRouteHandlers,
+    predictionDelivery: Pick<PredictionDelivery, 'submit' | 'getLeaderboard'>,
     authenticate: RequestHandler,
     authorizeAdmin: RequestHandler,
   ) {
     this.router.post('/:matchId/simulate', authenticate, authorizeAdmin, delivery.simulate);
+    this.router.post(
+      '/:matchId/predictions',
+      authenticate,
+      predictionDelivery.submit,
+    );
+    this.router.get('/:matchId/leaderboard', predictionDelivery.getLeaderboard);
     this.router.get('/', delivery.getMatches);
     this.router.get('/:matchId/balls', delivery.getBallHistory);
     this.router.get('/:matchId/dashboard', delivery.getDashboard);

@@ -14,6 +14,9 @@ const matchStateSchema = new Schema<MatchSnapshot>(
     overs: { type: String, required: true },
     target: { type: Number, default: null },
     inningsOneRuns: { type: Number, default: null },
+    currentOverStarted: { type: Boolean, default: false, required: true },
+    currentOverRuns: { type: Number, default: 0, required: true },
+    predictionRevision: { type: Number, default: 0, required: true },
     lastResult: {
       matchCycle: Number,
       winner: String,

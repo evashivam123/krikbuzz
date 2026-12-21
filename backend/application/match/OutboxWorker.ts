@@ -52,7 +52,7 @@ export class OutboxWorker {
 
       await this.publisher.publish(record.event);
       await this.repository.markPublished(record._id);
-      console.info(`Published BALL_GENERATED seq=${record.event.seq}`);
+      console.info(`Published ${record.event.eventType} from outbox ${record._id}`);
     } catch (error: unknown) {
       if (record) {
         try {

@@ -2,9 +2,15 @@ import mongoose from 'mongoose';
 import type { ClientSession } from 'mongoose';
 import { BallModel } from '../../models/match/Ball.js';
 import { MatchStateModel } from '../../models/match/MatchState.js';
-import { OutboxEventModel, type BallGeneratedEvent } from '../../models/match/OutboxEvent.js';
+import {
+  OutboxEventModel,
+  type BallGeneratedEvent,
+  type MatchOutboxEvent,
+  type OverCompletedEvent,
+} from '../../models/match/OutboxEvent.js';
 import { SequenceCounterModel } from '../../models/match/SequenceCounter.js';
 import type { CachedBall, StoredBall } from '../../models/match/Ball.js';
+import { PredictionModel } from '../../models/prediction/Prediction.js';
 import {
   createInitialMatchState,
   MATCH_ID,
@@ -38,6 +44,7 @@ export class MatchRepository {
       MatchStateModel.init(),
       OutboxEventModel.init(),
       SequenceCounterModel.init(),
+      PredictionModel.init(),
     ]);
 
     await MatchStateModel.findOneAndUpdate(
@@ -52,11 +59,16 @@ export class MatchRepository {
       { upsert: true },
     ).exec();
 
+    await this.restoreCurrentOverState();
     await this.rebuildCachesBestEffort(MATCH_ID);
   }
 
   async getDashboard(matchId: string): Promise<MatchDashboard | null> {
     return this.dashboardCache.getOrLoad(matchId, () => this.loadDashboard(matchId));
+  }
+
+  async getCachedDashboard(matchId: string): Promise<MatchDashboard | null> {
+    return this.dashboardCache.getCached(matchId);
   }
 
   async getDashboardWithRecentBalls(matchId: string): Promise<MatchDashboardView | null> {
@@ -215,11 +227,49 @@ export class MatchRepository {
           target: state.target,
           inningsOneRuns: state.inningsOneRuns,
           lastResult: state.lastResult,
+          currentOverStarted: state.currentOverStarted,
+          currentOverRuns: state.currentOverRuns,
+          predictionRevision: state.predictionRevision,
         };
         const simulation = simulateNextBall(snapshot, counter.value);
         const createdAt = new Date();
+        const firstDeliveryOfOver = state.currentOverStarted !== true;
+        const overCompleted =
+          simulation.ball.isLegal &&
+          simulation.ball.scoreAfterDelivery.legalBalls % 6 === 0;
+        const inningsEnded =
+          simulation.nextState.innings !== state.innings ||
+          simulation.nextState.matchCycle !== state.matchCycle;
         const ball = new BallModel({ ...simulation.ball, createdAt });
         await ball.save({ session });
+
+        if (firstDeliveryOfOver) {
+          await PredictionModel.updateMany(
+            {
+              matchId: MATCH_ID,
+              matchCycle: state.matchCycle,
+              innings: state.innings,
+              over: simulation.ball.over,
+              status: 'pending',
+            },
+            { $set: { status: 'locked', lockedAt: createdAt } },
+            { session },
+          ).exec();
+        }
+
+        if (inningsEnded && !overCompleted) {
+          await PredictionModel.updateMany(
+            {
+              matchId: MATCH_ID,
+              matchCycle: state.matchCycle,
+              innings: state.innings,
+              over: simulation.ball.over,
+              status: { $in: ['pending', 'locked'] },
+            },
+            { $set: { status: 'cancelled', points: 0 } },
+            { session },
+          ).exec();
+        }
 
         const event: BallGeneratedEvent = {
           eventType: 'BALL_GENERATED',
@@ -247,8 +297,26 @@ export class MatchRepository {
           { $set: simulation.nextState },
           { session },
         ).exec();
+        const outboxEvents: MatchOutboxEvent[] = [event];
+        if (overCompleted) {
+          const overEvent: OverCompletedEvent = {
+            eventType: 'OVER_COMPLETED',
+            matchId: MATCH_ID,
+            matchCycle: state.matchCycle,
+            innings: state.innings,
+            over: simulation.ball.over,
+            totalRuns: (state.currentOverRuns ?? 0) + simulation.ball.runs,
+            lastBallSeq: event.seq,
+          };
+          outboxEvents.push(overEvent);
+        }
         await OutboxEventModel.create(
-          [{ event, status: 'pending', attempts: 0, nextAttemptAt: new Date() }],
+          outboxEvents.map((outboxEvent) => ({
+            event: outboxEvent,
+            status: 'pending' as const,
+            attempts: 0,
+            nextAttemptAt: new Date(),
+          })),
           { session },
         );
 
@@ -304,6 +372,46 @@ export class MatchRepository {
     );
 
     return dashboard;
+  }
+
+  private async restoreCurrentOverState(): Promise<void> {
+    const state = await MatchStateModel.findById(MATCH_ID).lean<MatchSnapshot>().exec();
+    if (!state) {
+      return;
+    }
+
+    const currentOver = Math.floor(state.legalDeliveries / 6) + 1;
+    const [currentOverData] = await BallModel.aggregate<{
+      totalRuns: number;
+      deliveries: number;
+    }>([
+      {
+        $match: {
+          matchId: MATCH_ID,
+          matchCycle: state.matchCycle,
+          innings: state.innings,
+          over: currentOver,
+        },
+      },
+      {
+        $group: {
+          _id: null,
+          totalRuns: { $sum: '$runs' },
+          deliveries: { $sum: 1 },
+        },
+      },
+    ]).exec();
+
+    await MatchStateModel.updateOne(
+      { _id: MATCH_ID },
+      {
+        $set: {
+          currentOverStarted: (currentOverData?.deliveries ?? 0) > 0,
+          currentOverRuns: currentOverData?.totalRuns ?? 0,
+          predictionRevision: state.predictionRevision ?? 0,
+        },
+      },
+    ).exec();
   }
 
   private async loadConsistentDashboardView(

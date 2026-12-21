@@ -5,6 +5,7 @@ import { WebSocket, WebSocketServer } from 'ws';
 import type { BallGeneratedEvent } from '../../models/match/OutboxEvent.js';
 import type { CachedBall } from '../../models/match/Ball.js';
 import type { CommentaryBroadcast } from '../../application/commentary/CommentaryWorker.js';
+import type { LeaderboardBroadcast } from '../../application/predictions/PredictionSettlementWorker.js';
 import { isValidMatchId, parseNonNegativeSequence } from '../../config/matchValidation.js';
 
 export interface BallWebSocketEvent {
@@ -28,6 +29,10 @@ export interface CommentaryWebSocketEvent {
   matchId: string;
   ballSeq: number;
   text: string;
+}
+
+export interface LeaderboardWebSocketEvent extends LeaderboardBroadcast {
+  type: 'leaderboard';
 }
 
 export interface MatchWebSocketClient {
@@ -235,6 +240,21 @@ export class MatchWebSocketHub {
     }
   }
 
+  broadcastLeaderboard(event: LeaderboardBroadcast): void {
+    const room = this.rooms.get(event.matchId);
+    if (!room) {
+      return;
+    }
+
+    const message: LeaderboardWebSocketEvent = {
+      type: 'leaderboard',
+      ...event,
+    };
+    for (const client of room) {
+      this.send(client, message);
+    }
+  }
+
   closeClient(client: MatchWebSocketClient, code: number, reason: string): void {
     if (client.closed) {
       return;
@@ -306,7 +326,7 @@ export class MatchWebSocketHub {
 
   private send(
     client: MatchWebSocketClient,
-    event: BallWebSocketEvent | CommentaryWebSocketEvent,
+    event: BallWebSocketEvent | CommentaryWebSocketEvent | LeaderboardWebSocketEvent,
   ): boolean {
     if (client.closed || client.socket.readyState !== WebSocket.OPEN) {
       return false;

@@ -56,6 +56,27 @@ test('wide does not advance legal delivery count or ball number', () => {
   assert.equal(nextState.overs, '0.5');
 });
 
+test('wide starts an over, while only its sixth legal delivery completes it', () => {
+  const firstWide = simulateNextBall(makeState(), 1, () => 0.92);
+  assert.equal(firstWide.nextState.currentOverStarted, true);
+  assert.equal(firstWide.nextState.currentOverRuns, 1);
+  assert.equal(firstWide.nextState.legalDeliveries, 0);
+
+  const finalLegalBall = simulateNextBall(
+    makeState({
+      legalDeliveries: 5,
+      overs: '0.5',
+      currentOverStarted: true,
+      currentOverRuns: 4,
+    }),
+    7,
+    () => 0.1,
+  );
+  assert.equal(finalLegalBall.nextState.currentOverStarted, false);
+  assert.equal(finalLegalBall.nextState.currentOverRuns, 0);
+  assert.equal(finalLegalBall.nextState.legalDeliveries, 6);
+});
+
 test('completes the first innings and sets the chase target', () => {
   const state = makeState({
     runs: 49,
