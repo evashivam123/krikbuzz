@@ -30,7 +30,10 @@ export class CommentaryRepository {
           commentaryGeneratedAt: generatedAt,
         },
       },
-      { new: true, projection: { _id: 1, commentary: 1, commentaryGeneratedAt: 1 } },
+      {
+        returnDocument: 'after',
+        projection: { _id: 1, commentary: 1, commentaryGeneratedAt: 1 },
+      },
     ).exec();
 
     if (updatedBall) {

@@ -18,7 +18,7 @@ export class OutboxRepository {
         $set: { status: 'processing', leaseUntil: new Date(now.getTime() + CLAIM_LEASE_MS) },
         $inc: { attempts: 1 },
       },
-      { new: true, sort: { createdAt: 1 } },
+      { returnDocument: 'after', sort: { createdAt: 1 } },
     ).exec();
   }
 

@@ -50,7 +50,7 @@ export class MatchRepository {
     await MatchStateModel.findOneAndUpdate(
       { _id: MATCH_ID },
       { $setOnInsert: createInitialMatchState() },
-      { upsert: true, new: true, setDefaultsOnInsert: true },
+      { upsert: true, returnDocument: 'after', setDefaultsOnInsert: true },
     ).exec();
 
     await SequenceCounterModel.updateOne(
@@ -208,7 +208,7 @@ export class MatchRepository {
         const counter = await SequenceCounterModel.findOneAndUpdate(
           { _id: SEQUENCE_ID },
           { $inc: { value: 1 } },
-          { new: true, session },
+          { returnDocument: 'after', session },
         ).exec();
         if (!counter) {
           throw new Error('Ball sequence counter is missing');
