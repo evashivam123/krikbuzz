@@ -1,6 +1,17 @@
 import { model, Schema } from 'mongoose';
 import type { MatchSnapshot } from '../../application/match/CricketSimulator.js';
 
+const lastResultSchema = new Schema<NonNullable<MatchSnapshot['lastResult']>>(
+  {
+    matchCycle: Number,
+    winner: String,
+    team1Runs: Number,
+    team2Runs: Number,
+    completedAt: Date,
+  },
+  { _id: false },
+);
+
 const matchStateSchema = new Schema<MatchSnapshot>(
   {
     _id: { type: String, required: true },
@@ -17,14 +28,7 @@ const matchStateSchema = new Schema<MatchSnapshot>(
     currentOverStarted: { type: Boolean, default: false, required: true },
     currentOverRuns: { type: Number, default: 0, required: true },
     predictionRevision: { type: Number, default: 0, required: true },
-    lastResult: {
-      matchCycle: Number,
-      winner: String,
-      team1Runs: Number,
-      team2Runs: Number,
-      completedAt: Date,
-      default: null,
-    },
+    lastResult: { type: lastResultSchema, default: null },
   },
   { timestamps: true, collection: 'matchstates' },
 );

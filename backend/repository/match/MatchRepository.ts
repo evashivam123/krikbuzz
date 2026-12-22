@@ -317,7 +317,7 @@ export class MatchRepository {
             attempts: 0,
             nextAttemptAt: new Date(),
           })),
-          { session },
+          { session, ordered: true },
         );
 
         committedEvent = event;

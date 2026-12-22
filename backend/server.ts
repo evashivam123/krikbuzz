@@ -3,6 +3,7 @@ import express, { type ErrorRequestHandler } from 'express';
 import type { Server } from 'node:http';
 import { AuthApplication } from './application/auth/AuthApplication.js';
 import { connectToDatabase, disconnectFromDatabase } from './config/database.js';
+import { getAwsClientConfig } from './config/aws.js';
 import { AuthDelivery } from './delivery/auth/AuthDelivery.js';
 import { HttpError } from './errors/HttpError.js';
 import { BallScheduler } from './application/match/BallScheduler.js';
@@ -26,6 +27,7 @@ import { AuthRouter } from './router/AuthRouter.js';
 import { MatchRouter } from './router/match/MatchRouter.js';
 import { MatchSimulationApplication } from './application/match/MatchSimulationApplication.js';
 import { authenticate, authorizeRoles } from './middleware/authentication.js';
+import { createCorsMiddleware } from './middleware/cors.js';
 import { PredictionApplication } from './application/predictions/PredictionApplication.js';
 import { PredictionCacheService } from './application/predictions/PredictionCacheService.js';
 import { PredictionSettlementWorker } from './application/predictions/PredictionSettlementWorker.js';
@@ -56,6 +58,7 @@ export function createApp(
     authorizeRoles('admin'),
   );
 
+  app.use(createCorsMiddleware());
   app.use(express.json({ limit: '10kb' }));
   app.use('/api/auth', authRouter.router);
   app.use('/api/matches', matchRouter.router);
@@ -95,7 +98,7 @@ function isRequestParsingError(error: unknown): error is { status: 400 | 413 } {
 async function startServer(): Promise<void> {
   const mongoUri = process.env.MONGODB_URI;
   const jwtSecret = process.env.JWT_SECRET;
-  const awsRegion = process.env.AWS_REGION;
+  const awsClientConfig = getAwsClientConfig();
   const snsTopicArn = process.env.SNS_TOPIC_ARN;
   const commentaryQueueUrl = process.env.COMMENTARY_QUEUE_URL;
   const predictionQueueUrl = process.env.PREDICTION_QUEUE_URL;
@@ -114,10 +117,6 @@ async function startServer(): Promise<void> {
 
   if (!jwtSecret || jwtSecret.length < 32) {
     throw new Error('JWT_SECRET must be set to at least 32 characters');
-  }
-
-  if (!awsRegion) {
-    throw new Error('AWS_REGION must be set');
   }
 
   if (!snsTopicArn) {
@@ -190,7 +189,7 @@ async function startServer(): Promise<void> {
     await matchRepository.initialize();
     const predictionRepository = new PredictionRepository();
     await predictionRepository.initialize();
-    publisher = new SnsPublisher(awsRegion, snsTopicArn);
+    publisher = new SnsPublisher(awsClientConfig, snsTopicArn);
     webSocketHub = new MatchWebSocketHub();
     ballScheduler = new BallScheduler(
       matchRepository,
@@ -198,7 +197,7 @@ async function startServer(): Promise<void> {
       (event) => webSocketHub?.broadcastBall(event),
     );
     outboxWorker = new OutboxWorker(new OutboxRepository(), publisher);
-    sqsClient = createSqsClient(awsRegion);
+    sqsClient = createSqsClient(awsClientConfig);
     commentaryConsumer = new SqsConsumer(
       sqsClient,
       new CommentaryWorker(
