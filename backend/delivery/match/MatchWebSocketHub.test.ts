@@ -3,6 +3,7 @@ import { createServer } from 'node:http';
 import test from 'node:test';
 import { WebSocket, type RawData } from 'ws';
 import type { BallGeneratedEvent } from '../../models/match/OutboxEvent.js';
+import { createScorecards } from '../../application/match/CricketSimulator.js';
 import { MatchWebSocketHub } from './MatchWebSocketHub.js';
 
 function makeBall(seq: number): BallGeneratedEvent {
@@ -20,6 +21,9 @@ function makeBall(seq: number): BallGeneratedEvent {
     extraType: null,
     batsman: null,
     bowler: null,
+    currentBatsmen: ['Rohit Sharma', 'Yashasvi Jaiswal'],
+    currentBowler: 'Mitchell Marsh',
+    scorecards: createScorecards(),
     scoreAfterDelivery: { runs: seq, wickets: 0, legalBalls: seq },
     isWicket: false,
     isLegal: true,
@@ -115,6 +119,11 @@ test('broadcasts each live ball to multiple clients in its match room', async ()
     assert.equal(firstResult[0].type, 'ball');
     assert.equal(firstResult[0].seq, 1);
     assert.deepEqual(firstResult[0].scoreAfter, { runs: 1, wickets: 0, legalBalls: 1 });
+    assert.deepEqual(firstResult[0].currentBatsmen, ['Rohit Sharma', 'Yashasvi Jaiswal']);
+    assert.equal(
+      (firstResult[0].scorecards as Array<{ batting: unknown[] }>)[0].batting.length,
+      11,
+    );
   } finally {
     await Promise.all([closeSocket(first), closeSocket(second)]);
     await close();

@@ -7,6 +7,7 @@ import type { CachedBall } from '../../models/match/Ball.js';
 import type { CommentaryBroadcast } from '../../application/commentary/CommentaryWorker.js';
 import type { LeaderboardBroadcast } from '../../application/predictions/PredictionSettlementWorker.js';
 import type { ChatBroadcast } from '../../application/chat/ChatApplication.js';
+import type { InningsScorecard } from '../../application/match/CricketSimulator.js';
 import { isValidMatchId, parseNonNegativeSequence } from '../../config/matchValidation.js';
 
 export interface BallWebSocketEvent {
@@ -20,6 +21,11 @@ export interface BallWebSocketEvent {
   runs: number;
   extras: number;
   extraType: 'wide' | 'no-ball' | null;
+  batsman: string | null;
+  bowler: string | null;
+  currentBatsmen?: string[];
+  currentBowler?: string | null;
+  scorecards?: [InningsScorecard, InningsScorecard];
   isWicket: boolean;
   isLegal: boolean;
   scoreAfter: { runs: number; wickets: number; legalBalls: number };
@@ -415,6 +421,15 @@ function toBallEvent(ball: BallMessage): BallWebSocketEvent {
     runs: ball.runs,
     extras: ball.extras,
     extraType: ball.extraType,
+    batsman: ball.batsman,
+    bowler: ball.bowler,
+    ...('currentBatsmen' in ball
+      ? {
+          currentBatsmen: ball.currentBatsmen,
+          currentBowler: ball.currentBowler,
+          scorecards: ball.scorecards,
+        }
+      : {}),
     isWicket: ball.isWicket,
     isLegal: ball.isLegal,
     scoreAfter: ball.scoreAfterDelivery,

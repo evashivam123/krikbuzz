@@ -31,6 +31,7 @@ export interface MatchDashboard {
   requiredRunRate: number | null
   currentBatsmen: string[] | null
   currentBowler: string | null
+  scorecards: [InningsScorecard, InningsScorecard]
   matchStatus: 'IN_PROGRESS'
   result: {
     matchCycle: number
@@ -42,6 +43,41 @@ export interface MatchDashboard {
   latestBallSequence: number
   lastUpdatedAt: string
   recentBalls?: Ball[]
+}
+
+export interface BatterScore {
+  name: string
+  runs: number
+  balls: number
+  fours: number
+  sixes: number
+  isOut: boolean
+  dismissal: string | null
+}
+
+export interface BowlerFigures {
+  name: string
+  legalDeliveries: number
+  maidens: number
+  runs: number
+  wickets: number
+}
+
+export interface InningsScorecard {
+  battingTeam: string
+  bowlingTeam: string
+  runs: number
+  wickets: number
+  legalDeliveries: number
+  extras: number
+  fallOfWickets: Array<{
+    wicket: number
+    player: string
+    score: number
+    legalDeliveries: number
+  }>
+  batting: BatterScore[]
+  bowling: BowlerFigures[]
 }
 
 export interface Ball {
@@ -78,6 +114,11 @@ export interface BallEvent {
   runs: number
   extras: number
   extraType: 'wide' | 'no-ball' | null
+  batsman: string | null
+  bowler: string | null
+  currentBatsmen?: string[]
+  currentBowler?: string | null
+  scorecards?: [InningsScorecard, InningsScorecard]
   isWicket: boolean
   isLegal: boolean
   scoreAfter: { runs: number; wickets: number; legalBalls: number }

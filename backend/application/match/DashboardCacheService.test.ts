@@ -1,6 +1,9 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { createInitialMatchState } from './CricketSimulator.js';
+import {
+  createInitialMatchState,
+  TEAM_TWO_PLAYERS,
+} from './CricketSimulator.js';
 import { createMatchDashboard } from './DashboardCacheService.js';
 
 test('includes live score, run rates, result and latest sequence in dashboard data', () => {
@@ -16,6 +19,8 @@ test('includes live score, run rates, result and latest sequence in dashboard da
       target: 101,
       inningsOneRuns: 100,
       lastResult: null,
+      striker: TEAM_TWO_PLAYERS[0],
+      nonStriker: TEAM_TWO_PLAYERS[1],
     },
     125,
     new Date('2026-12-21T12:00:00.000Z'),
@@ -28,7 +33,8 @@ test('includes live score, run rates, result and latest sequence in dashboard da
   assert.equal(dashboard.requiredRunRate, 4.07);
   assert.equal(dashboard.target, 101);
   assert.equal(dashboard.latestBallSequence, 125);
-  assert.equal(dashboard.currentBatsmen, null);
+  assert.deepEqual(dashboard.currentBatsmen, [TEAM_TWO_PLAYERS[0], TEAM_TWO_PLAYERS[1]]);
   assert.equal(dashboard.currentBowler, null);
+  assert.equal(dashboard.scorecards.length, 2);
   assert.equal(dashboard.matchStatus, 'IN_PROGRESS');
 });

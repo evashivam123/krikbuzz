@@ -1,4 +1,5 @@
 import { model, Schema, type Types } from 'mongoose';
+import type { InningsScorecard } from '../../application/match/CricketSimulator.js';
 
 export interface BallGeneratedEvent {
   eventType: 'BALL_GENERATED';
@@ -14,6 +15,9 @@ export interface BallGeneratedEvent {
   extraType: 'wide' | 'no-ball' | null;
   batsman: string | null;
   bowler: string | null;
+  currentBatsmen: string[];
+  currentBowler: string | null;
+  scorecards: [InningsScorecard, InningsScorecard];
   scoreAfterDelivery: { runs: number; wickets: number; legalBalls: number };
   isWicket: boolean;
   isLegal: boolean;

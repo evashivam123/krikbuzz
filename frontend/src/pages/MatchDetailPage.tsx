@@ -102,6 +102,7 @@ export function MatchDetailPage() {
         <div className="cycle-label">DEMO MATCH <span>·</span> CYCLE {dashboard.matchCycle}</div>
       </div>
       <Scoreboard dashboard={dashboard} />
+      <ScorecardPanel dashboard={dashboard} />
 
       <div className="mobile-tabs" role="tablist" aria-label="Match panels">
         {MOBILE_TABS.map((tab) => (
@@ -151,6 +152,8 @@ function Scoreboard({ dashboard }: { dashboard: MatchDashboard }) {
   const inningsOneScore =
     dashboard.innings === 2 && dashboard.target !== null ? dashboard.target - 1 : null
   const chase = dashboard.innings === 2 && dashboard.target !== null
+  const currentCycleResult =
+    dashboard.result?.matchCycle === dashboard.matchCycle ? dashboard.result : null
 
   return (
     <Card className="scoreboard-card">
@@ -195,7 +198,7 @@ function Scoreboard({ dashboard }: { dashboard: MatchDashboard }) {
         </div>
         <div className="score-stat score-status">
           <span>MATCH STATUS</span>
-          <strong>{dashboard.result?.winner ? `${dashboard.result.winner} won` : 'In progress'}</strong>
+          <strong>{currentCycleResult?.winner ? `${currentCycleResult.winner} won` : 'In progress'}</strong>
         </div>
       </div>
     </Card>
@@ -246,6 +249,126 @@ function CurrentOver({
       )}
     </Card>
   )
+}
+
+function ScorecardPanel({ dashboard }: { dashboard: MatchDashboard }) {
+  const [selectedInnings, setSelectedInnings] = useState<1 | 2>(dashboard.innings)
+
+  useEffect(() => {
+    setSelectedInnings(dashboard.innings)
+  }, [dashboard.innings, dashboard.matchCycle])
+
+  const scorecard = dashboard.scorecards?.[selectedInnings - 1]
+  if (!scorecard) return null
+
+  const activeBatters = selectedInnings === dashboard.innings
+    ? dashboard.currentBatsmen ?? []
+    : []
+  const fallOfWickets = scorecard.fallOfWickets ?? []
+  const bowlingFigures = scorecard.bowling.filter(
+    (player) => player.legalDeliveries > 0 || player.runs > 0,
+  )
+
+  return (
+    <Card className="scorecard-card">
+      <SectionHeading
+        title="Scorecard"
+        action={<span className="scorecard-live-label"><i /> LIVE</span>}
+      />
+      <div className="scorecard-innings-tabs" role="tablist" aria-label="Choose innings scorecard">
+        {dashboard.scorecards.map((innings, index) => {
+          const inningsNumber = index === 0 ? 1 : 2
+          return (
+            <button
+              type="button"
+              role="tab"
+              aria-selected={selectedInnings === inningsNumber}
+              className={selectedInnings === inningsNumber ? 'scorecard-innings-tab active' : 'scorecard-innings-tab'}
+              key={innings.battingTeam}
+              onClick={() => setSelectedInnings(inningsNumber)}
+            >
+              <span>{innings.battingTeam}</span>
+              <strong>{innings.runs}/{innings.wickets}</strong>
+            </button>
+          )
+        })}
+      </div>
+
+      <div className="scorecard-section">
+        <div className="scorecard-section-title">
+          <strong>Batting</strong>
+          <span className="scorecard-column-labels" aria-label="Runs, balls, fours, sixes and strike rate">
+            <i>R</i><i>B</i><i>4s</i><i>6s</i><i>S/R</i>
+          </span>
+        </div>
+        {scorecard.batting.map((player) => {
+          const isAtCrease = activeBatters.includes(player.name)
+          const strikeRate = player.balls > 0 ? (player.runs / player.balls) * 100 : 0
+          const status = player.isOut
+            ? player.dismissal ?? 'out'
+            : isAtCrease || player.balls > 0
+              ? 'not out'
+              : 'yet to bat'
+          return (
+            <div className={`scorecard-player-row${isAtCrease ? ' at-crease' : ''}`} key={player.name}>
+              <div className="scorecard-player">
+                <span className="player-initials">{player.name.split(' ').map((part) => part[0]).join('').slice(0, 2)}</span>
+                <div>
+                  <strong>{player.name}{isAtCrease && <i aria-label="currently batting">*</i>}</strong>
+                  <small>{status}</small>
+                </div>
+              </div>
+              <div className="scorecard-batting-numbers">
+                <strong>{player.runs}</strong>
+                <span>{player.balls}</span>
+                <span>{player.fours}</span>
+                <span>{player.sixes}</span>
+                <span>{strikeRate.toFixed(1)}</span>
+              </div>
+            </div>
+          )
+        })}
+        <div className="scorecard-total-row">
+          <span>Extras</span><strong>{scorecard.extras}</strong>
+        </div>
+        <div className="scorecard-total-row scorecard-grand-total">
+          <span>Total</span>
+          <strong>{scorecard.runs}/{scorecard.wickets} <small>({formatOvers(scorecard.legalDeliveries)} ov)</small></strong>
+        </div>
+        {fallOfWickets.length > 0 && (
+          <div className="scorecard-fall-wickets">
+            <strong>Fall of wickets</strong>
+            <p>{fallOfWickets.map((wicket) =>
+              `${wicket.score}/${wicket.wicket} (${wicket.player}, ${formatOvers(wicket.legalDeliveries)} ov)`,
+            ).join(' · ')}</p>
+          </div>
+        )}
+      </div>
+
+      <div className="scorecard-section bowling-section">
+        <div className="scorecard-section-title">
+          <strong>Bowling · {scorecard.bowlingTeam}</strong>
+          <span className="scorecard-column-labels" aria-label="Overs, maidens, runs, wickets and economy">
+            <i>O</i><i>M</i><i>R</i><i>W</i><i>Econ</i>
+          </span>
+        </div>
+        {bowlingFigures.length ? bowlingFigures.map((player) => (
+          <div className="scorecard-bowler-row" key={player.name}>
+            <strong>{player.name}{player.name === dashboard.currentBowler && selectedInnings === dashboard.innings && <i aria-label="currently bowling">*</i>}</strong>
+            <span>{formatOvers(player.legalDeliveries)}</span>
+            <span>{player.maidens}</span>
+            <span>{player.runs}</span>
+            <span>{player.wickets}</span>
+            <span>{player.legalDeliveries > 0 ? (player.runs * 6 / player.legalDeliveries).toFixed(2) : '—'}</span>
+          </div>
+        )) : <p className="scorecard-empty">No bowling figures yet.</p>}
+      </div>
+    </Card>
+  )
+}
+
+function formatOvers(legalDeliveries: number): string {
+  return `${Math.floor(legalDeliveries / 6)}.${legalDeliveries % 6}`
 }
 
 function BallChip({ ball }: { ball: Ball }) {

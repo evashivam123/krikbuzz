@@ -184,6 +184,41 @@ a { color: inherit; text-decoration: none; }
 .delivery-skeleton { width: 36px; height: 36px; border-radius: 50%; }
 .players-line { display: flex; flex-wrap: wrap; gap: 12px; border-top: 1px solid var(--line); margin-top: 13px; padding-top: 11px; color: var(--muted); font-size: 9px; }
 .muted-copy { color: #9da69f; }
+.scorecard-card { padding: 17px; margin-top: 16px; }
+.scorecard-live-label { display: inline-flex; align-items: center; gap: 6px; color: var(--green); font-size: 8px; font-weight: 800; letter-spacing: .6px; }
+.scorecard-live-label i { width: 5px; height: 5px; border-radius: 50%; background: #36ba6b; }
+.scorecard-innings-tabs { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); margin: 0 -17px 13px; border-bottom: 1px solid var(--line); }
+.scorecard-innings-tab { display: flex; justify-content: space-between; align-items: center; gap: 8px; padding: 11px 17px; border: 0; border-bottom: 2px solid transparent; background: transparent; color: var(--muted); font-size: 11px; cursor: pointer; }
+.scorecard-innings-tab.active { border-bottom-color: var(--green); color: var(--ink); background: var(--surface-soft); }
+.scorecard-innings-tab strong { color: var(--ink); font-size: 11px; font-variant-numeric: tabular-nums; }
+.scorecard-section { min-width: 0; }
+.scorecard-section-title, .scorecard-player-row { display: grid; grid-template-columns: minmax(0, 1fr) 230px; align-items: center; gap: 10px; }
+.scorecard-section-title { padding: 0 2px 7px; color: var(--muted); border-bottom: 1px solid var(--line); }
+.scorecard-section-title strong { color: var(--ink); font-size: 11px; }
+.scorecard-section-title > span { display: grid; grid-template-columns: repeat(5, 1fr); text-align: right; font-size: 9px; font-weight: 700; }
+.scorecard-section-title > span b { font-weight: inherit; }
+.scorecard-player-row { min-height: 48px; border-bottom: 1px solid var(--line); }
+.scorecard-player-row.at-crease { background: var(--green-soft); }
+.scorecard-player { min-width: 0; display: flex; align-items: center; gap: 9px; padding-left: 3px; }
+.player-initials { width: 30px; height: 30px; display: grid; place-items: center; flex: 0 0 auto; border-radius: 50%; background: var(--surface-soft); color: var(--green); font-size: 9px; font-weight: 800; }
+.scorecard-player > div { min-width: 0; display: grid; gap: 3px; }
+.scorecard-player strong, .scorecard-bowler-row > strong { overflow: hidden; color: var(--ink); text-overflow: ellipsis; white-space: nowrap; font-size: 10px; font-weight: 650; }
+.scorecard-player strong i, .scorecard-bowler-row > strong i { color: var(--green); font-style: normal; margin-left: 4px; }
+.scorecard-player small { overflow: hidden; color: var(--muted); text-overflow: ellipsis; white-space: nowrap; font-size: 8px; }
+.scorecard-batting-numbers { display: grid; grid-template-columns: repeat(5, 1fr); align-items: center; text-align: right; color: var(--ink); font-size: 10px; font-variant-numeric: tabular-nums; }
+.scorecard-batting-numbers strong { font-weight: 750; }
+.scorecard-total-row { min-height: 39px; display: flex; align-items: center; justify-content: space-between; border-bottom: 1px solid var(--line); color: var(--muted); font-size: 10px; }
+.scorecard-total-row strong { color: var(--ink); font-variant-numeric: tabular-nums; }
+.scorecard-grand-total strong { font-size: 12px; }
+.scorecard-grand-total small { color: var(--muted); font-size: 9px; font-weight: 500; }
+.scorecard-fall-wickets { padding: 10px 0; border-bottom: 1px solid var(--line); }
+.scorecard-fall-wickets strong { font-size: 10px; }
+.scorecard-fall-wickets p { margin: 6px 0 0; color: var(--muted); font-size: 9px; line-height: 1.6; }
+.scorecard-column-labels > i { font-style: normal; }
+.bowling-section { margin-top: 15px; }
+.scorecard-bowler-row { min-height: 42px; display: grid; grid-template-columns: minmax(0, 1fr) repeat(5, 36px); align-items: center; gap: 4px; border-bottom: 1px solid var(--line); text-align: right; color: var(--ink); font-size: 9px; font-variant-numeric: tabular-nums; }
+.scorecard-bowler-row > strong { text-align: left; }
+.scorecard-empty { color: var(--muted); font-size: 10px; }
 .commentary-card .section-heading { margin-bottom: 4px; }
 .feed-live { display: inline-flex; gap: 6px; align-items: center; font-size: 8px; letter-spacing: .6px; color: var(--green); font-weight: 800; }
 .feed-live i { width: 5px; height: 5px; box-shadow: none; }
@@ -388,6 +423,15 @@ a { color: inherit; text-decoration: none; }
   .score-stat span { font-size: 7px; letter-spacing: .3px; }
   .score-stat strong { font-size: 11px; }
   .score-status strong { font-size: 9px; }
+  .scorecard-card { padding: 14px; margin-top: 12px; }
+  .scorecard-innings-tabs { margin-inline: -14px; }
+  .scorecard-innings-tab { padding-inline: 12px; font-size: 10px; }
+  .scorecard-section-title, .scorecard-player-row { grid-template-columns: minmax(0, 1fr) 165px; gap: 5px; }
+  .scorecard-player { gap: 6px; }
+  .player-initials { width: 26px; height: 26px; font-size: 8px; }
+  .scorecard-player strong, .scorecard-bowler-row > strong { font-size: 9px; }
+  .scorecard-section-title > span, .scorecard-batting-numbers { font-size: 8px; }
+  .scorecard-bowler-row { grid-template-columns: minmax(0, 1fr) repeat(5, 28px); gap: 2px; font-size: 8px; }
   .mobile-tabs { display: flex; }
   .match-layout { display: block; margin-top: 14px; }
   .match-primary, .match-sidebar { display: grid; gap: 13px; }
@@ -422,4 +466,6 @@ a { color: inherit; text-decoration: none; }
   .score-stat { padding: 0 5px; }
   .score-stat span { font-size: 6px; }
   .mobile-tab { padding-inline: 7px; font-size: 9px; }
+  .scorecard-section-title, .scorecard-player-row { grid-template-columns: minmax(0, 1fr) 155px; }
+  .scorecard-bowler-row { grid-template-columns: minmax(0, 1fr) repeat(5, 26px); }
 }

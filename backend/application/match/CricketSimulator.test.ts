@@ -3,6 +3,10 @@ import test from 'node:test';
 import {
   createInitialMatchState,
   simulateNextBall,
+  TEAM_ONE,
+  TEAM_ONE_PLAYERS,
+  TEAM_TWO,
+  TEAM_TWO_PLAYERS,
   type MatchSnapshot,
 } from './CricketSimulator.js';
 
@@ -44,6 +48,60 @@ test('simulates all supported ball outcomes', () => {
       },
     );
   }
+});
+
+test('starts with India and Australia elevens and tracks current players', () => {
+  const state = createInitialMatchState();
+  assert.equal(state.team1, TEAM_ONE);
+  assert.equal(state.team2, TEAM_TWO);
+  assert.equal(state.scorecards[0].batting.length, 11);
+  assert.equal(state.scorecards[0].bowling.length, 11);
+  assert.equal(state.scorecards[1].batting.length, 11);
+  assert.equal(state.scorecards[1].bowling.length, 11);
+
+  const { ball, nextState } = simulateNextBall(makeState(), 1, () => 0.3);
+  assert.equal(ball.batsman, TEAM_ONE_PLAYERS[0]);
+  assert.equal(ball.bowler, TEAM_TWO_PLAYERS[1]);
+  assert.deepEqual([nextState.striker, nextState.nonStriker], [
+    TEAM_ONE_PLAYERS[1],
+    TEAM_ONE_PLAYERS[0],
+  ]);
+  assert.equal(nextState.scorecards[0].batting[0].runs, 1);
+  assert.equal(nextState.scorecards[0].batting[0].balls, 1);
+  assert.equal(
+    nextState.scorecards[0].bowling.find((player) => player.name === TEAM_TWO_PLAYERS[1])?.runs,
+    1,
+  );
+});
+
+test('replaces a dismissed batter and records the wicket in the scorecard', () => {
+  const { ball, nextState } = simulateNextBall(makeState(), 1, () => 0.85);
+
+  assert.equal(ball.batsman, TEAM_ONE_PLAYERS[0]);
+  assert.equal(ball.isWicket, true);
+  assert.equal(nextState.scorecards[0].batting[0].isOut, true);
+  assert.equal(nextState.scorecards[0].batting[0].dismissal, 'b Mitchell Marsh');
+  assert.deepEqual(nextState.scorecards[0].fallOfWickets, [
+    { wicket: 1, player: TEAM_ONE_PLAYERS[0], score: 0, legalDeliveries: 1 },
+  ]);
+  assert.equal(nextState.wickets, 1);
+  assert.deepEqual([nextState.striker, nextState.nonStriker], [
+    TEAM_ONE_PLAYERS[2],
+    TEAM_ONE_PLAYERS[1],
+  ]);
+});
+
+test('normalizes persisted scorecards that predate fall-of-wickets data', () => {
+  const legacyState = makeState();
+  legacyState.scorecards[0].batting[0].runs = 6;
+  Reflect.deleteProperty(legacyState.scorecards[0], 'fallOfWickets');
+  Reflect.deleteProperty(legacyState.scorecards[0], 'bowling');
+
+  const { nextState } = simulateNextBall(legacyState, 1, () => 0.3);
+
+  assert.equal(nextState.scorecards[0].batting[0].runs, 7);
+  assert.equal(nextState.scorecards[0].bowling.length, 11);
+  assert.deepEqual(nextState.scorecards[0].fallOfWickets, []);
 });
 
 test('wide does not advance legal delivery count or ball number', () => {
@@ -92,6 +150,12 @@ test('completes the first innings and sets the chase target', () => {
   assert.equal(nextState.target, 51);
   assert.equal(nextState.runs, 0);
   assert.equal(nextState.overs, '0.0');
+  assert.equal(nextState.scorecards[0].runs, 50);
+  assert.equal(nextState.scorecards[1].battingTeam, TEAM_TWO);
+  assert.deepEqual([nextState.striker, nextState.nonStriker], [
+    TEAM_TWO_PLAYERS[0],
+    TEAM_TWO_PLAYERS[1],
+  ]);
 });
 
 test('records the winner and starts the next cycle without resetting the sequence', () => {

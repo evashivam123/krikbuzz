@@ -14,8 +14,12 @@ import type { CachedBall, StoredBall } from '../../models/match/Ball.js';
 import { PredictionModel } from '../../models/prediction/Prediction.js';
 import {
   createInitialMatchState,
+  createScorecards,
   MATCH_ID,
+  normalizeScorecards,
   simulateNextBall,
+  TEAM_ONE,
+  TEAM_TWO,
   type MatchSnapshot,
 } from '../../application/match/CricketSimulator.js';
 import {
@@ -53,6 +57,59 @@ export class MatchRepository {
       { $setOnInsert: createInitialMatchState() },
       { upsert: true, returnDocument: 'after', setDefaultsOnInsert: true },
     ).exec();
+
+    const savedState = await MatchStateModel.findById(MATCH_ID).lean<MatchSnapshot>().exec();
+    if (savedState) {
+      const scorecards = normalizeScorecards(savedState.scorecards, TEAM_ONE, TEAM_TWO);
+      if (!savedState.scorecards) {
+        const inningsTotals = await BallModel.aggregate<{
+          _id: 1 | 2;
+          runs: number;
+          wickets: number;
+          legalDeliveries: number;
+          extras: number;
+        }>([
+          { $match: { matchId: MATCH_ID, matchCycle: savedState.matchCycle } },
+          {
+            $group: {
+              _id: '$innings',
+              runs: { $sum: '$runs' },
+              wickets: { $sum: { $cond: ['$isWicket', 1, 0] } },
+              legalDeliveries: { $sum: { $cond: ['$isLegal', 1, 0] } },
+              extras: { $sum: '$extras' },
+            },
+          },
+        ]).exec();
+        for (const totals of inningsTotals) {
+          const scorecard = scorecards[totals._id - 1];
+          scorecard.runs = totals.runs;
+          scorecard.wickets = totals.wickets;
+          scorecard.legalDeliveries = totals.legalDeliveries;
+          scorecard.extras = totals.extras;
+          for (const batter of scorecard.batting.slice(0, totals.wickets)) {
+            batter.isOut = true;
+            batter.dismissal = 'out';
+          }
+        }
+      }
+      const activeBatters = scorecards[savedState.innings - 1].batting.filter(
+        (player) => !player.isOut,
+      );
+      await MatchStateModel.updateOne(
+        { _id: MATCH_ID },
+        {
+          $set: {
+            team1: TEAM_ONE,
+            team2: TEAM_TWO,
+            scorecards,
+            striker: savedState.striker ?? activeBatters[0]?.name ?? null,
+            nonStriker: savedState.nonStriker ?? activeBatters[1]?.name ?? null,
+            nextBatterIndex: savedState.nextBatterIndex ?? Math.min(11, savedState.wickets + 2),
+            currentBowler: savedState.currentBowler ?? null,
+          },
+        },
+      ).exec();
+    }
 
     await SequenceCounterModel.updateOne(
       { _id: SEQUENCE_ID },
@@ -243,6 +300,11 @@ export class MatchRepository {
           currentOverStarted: state.currentOverStarted,
           currentOverRuns: state.currentOverRuns,
           predictionRevision: state.predictionRevision,
+          scorecards: state.scorecards ?? createScorecards(state.team1, state.team2),
+          striker: state.striker ?? null,
+          nonStriker: state.nonStriker ?? null,
+          nextBatterIndex: state.nextBatterIndex ?? 2,
+          currentBowler: state.currentBowler ?? null,
         };
         const simulation = simulateNextBall(snapshot, counter.value);
         const createdAt = new Date();
@@ -288,6 +350,10 @@ export class MatchRepository {
           eventType: 'BALL_GENERATED',
           ballId: ball._id.toString(),
           ...simulation.ball,
+          currentBatsmen: [simulation.nextState.striker, simulation.nextState.nonStriker]
+            .filter((player): player is string => player !== null),
+          currentBowler: simulation.nextState.currentBowler,
+          scorecards: simulation.nextState.scorecards,
           createdAt: createdAt.toISOString(),
         };
         committedBall = {
@@ -482,6 +548,11 @@ export class MatchRepository {
           target: state.target,
           inningsOneRuns: state.inningsOneRuns,
           lastResult: state.lastResult,
+          scorecards: state.scorecards ?? createScorecards(state.team1, state.team2),
+          striker: state.striker ?? null,
+          nonStriker: state.nonStriker ?? null,
+          nextBatterIndex: state.nextBatterIndex ?? 2,
+          currentBowler: state.currentBowler ?? null,
         };
         viewRef.current = {
           dashboard: createMatchDashboard(

@@ -23,6 +23,7 @@ interface MatchState {
   hydrateBalls: (balls: Ball[]) => void
   setConnection: (connection: ConnectionStatus) => void
   receiveBalls: (balls: Ball[]) => BallEvent | null
+  receiveLiveScorecard: (event: BallEvent) => void
   receiveCommentary: (event: CommentaryEvent) => void
   setLeaderboard: (cycle: number, leaderboard: LeaderboardEntry[]) => void
   setPredictions: (predictions: Prediction[]) => void
@@ -204,6 +205,29 @@ export const useMatchStore = create<MatchState>((set, get) => ({
     set({ dashboard, balls: nextBalls, latestSeq })
     return lastNewEvent
   },
+  receiveLiveScorecard: (event) => {
+    const state = get()
+    const dashboard = state.dashboard
+    if (
+      state.matchId !== event.matchId ||
+      !dashboard ||
+      !event.scorecards ||
+      event.matchCycle !== dashboard.matchCycle ||
+      event.innings !== dashboard.innings
+    ) {
+      return
+    }
+    set({
+      dashboard: {
+        ...dashboard,
+        scorecards: event.scorecards,
+        currentBatsmen: event.currentBatsmen ?? [event.batsman].filter(
+          (player): player is string => player !== null,
+        ),
+        currentBowler: event.currentBowler ?? event.bowler,
+      },
+    })
+  },
   receiveCommentary: (event) => {
     const state = get()
     if (state.matchId !== event.matchId) return
@@ -240,6 +264,8 @@ function incomingToEvent(ball: Ball): BallEvent {
     runs: ball.runs,
     extras: ball.extras,
     extraType: ball.extraType,
+    batsman: ball.batsman,
+    bowler: ball.bowler,
     isWicket: ball.isWicket,
     isLegal: ball.isLegal,
     scoreAfter: ball.scoreAfterDelivery,

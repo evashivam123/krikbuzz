@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import type { BallGeneratedEvent } from '../../models/match/OutboxEvent.js';
+import { createScorecards } from './CricketSimulator.js';
 import { BallScheduler } from './BallScheduler.js';
 import { HttpError } from '../../errors/HttpError.js';
 
@@ -19,6 +20,9 @@ function ballEvent(): BallGeneratedEvent {
     extraType: null,
     batsman: null,
     bowler: null,
+    currentBatsmen: ['Rohit Sharma', 'Yashasvi Jaiswal'],
+    currentBowler: null,
+    scorecards: createScorecards(),
     scoreAfterDelivery: { runs: 0, wickets: 0, legalBalls: 1 },
     isWicket: false,
     isLegal: true,

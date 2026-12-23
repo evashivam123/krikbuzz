@@ -50,7 +50,9 @@ export function useMatchSocket(matchId: string): void {
       const uniqueUpdates = [...new Map(updates.map((ball) => [ball.seq, ball])).values()]
         .sort((left, right) => left.seq - right.seq)
       const newest = uniqueUpdates.at(-1)
-      useMatchStore.getState().receiveBalls(uniqueUpdates)
+      const store = useMatchStore.getState()
+      store.receiveBalls(uniqueUpdates)
+      store.receiveLiveScorecard(event)
       if (
         newest &&
         state.dashboard &&
@@ -212,6 +214,15 @@ function isBallEvent(value: Record<string, unknown>): value is Record<string, un
     typeof value.runs === 'number' &&
     typeof value.extras === 'number' &&
     (value.extraType === null || value.extraType === 'wide' || value.extraType === 'no-ball') &&
+    (value.batsman === null || typeof value.batsman === 'string') &&
+    (value.bowler === null || typeof value.bowler === 'string') &&
+    (value.currentBatsmen === undefined ||
+      (Array.isArray(value.currentBatsmen) && value.currentBatsmen.every((player) => typeof player === 'string'))) &&
+    (value.currentBowler === undefined ||
+      value.currentBowler === null ||
+      typeof value.currentBowler === 'string') &&
+    (value.scorecards === undefined ||
+      (Array.isArray(value.scorecards) && value.scorecards.length === 2)) &&
     typeof value.isWicket === 'boolean' &&
     typeof value.isLegal === 'boolean' &&
     isRecord(value.scoreAfter) &&
@@ -253,8 +264,8 @@ function eventToBall(event: BallEvent): Ball {
     runs: event.runs,
     extras: event.extras,
     extraType: event.extraType,
-    batsman: null,
-    bowler: null,
+    batsman: event.batsman,
+    bowler: event.bowler,
     scoreAfterDelivery: event.scoreAfter,
     isWicket: event.isWicket,
     isLegal: event.isLegal,

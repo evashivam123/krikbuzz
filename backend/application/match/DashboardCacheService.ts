@@ -1,6 +1,6 @@
 import type { Redis } from 'ioredis';
 import { dashboardKey } from '../../config/redisKeys.js';
-import type { MatchSnapshot } from './CricketSimulator.js';
+import type { InningsScorecard, MatchSnapshot } from './CricketSimulator.js';
 
 export interface MatchDashboard {
   matchId: string;
@@ -17,6 +17,7 @@ export interface MatchDashboard {
   requiredRunRate: number | null;
   currentBatsmen: string[] | null;
   currentBowler: string | null;
+  scorecards: [InningsScorecard, InningsScorecard];
   matchStatus: 'IN_PROGRESS';
   result: MatchSnapshot['lastResult'];
   latestBallSequence: number;
@@ -63,11 +64,14 @@ export class DashboardCacheService {
       if (cached) {
         try {
           const dashboard = JSON.parse(cached) as MatchDashboard;
-          return dashboard.matchId === matchId &&
+          const validDashboard = dashboard.matchId === matchId &&
             Number.isSafeInteger(dashboard.matchCycle) &&
-            Number.isSafeInteger(dashboard.latestBallSequence)
-            ? dashboard
-            : null;
+            Number.isSafeInteger(dashboard.latestBallSequence) &&
+            isValidScorecards(dashboard.scorecards);
+          if (validDashboard) {
+            return dashboard;
+          }
+          await this.redis.del(dashboardKey(matchId));
         } catch (error: unknown) {
           console.warn(`Invalid dashboard cache for match '${matchId}':`, error);
           await this.redis.del(dashboardKey(matchId));
@@ -124,8 +128,11 @@ export function createMatchDashboard(
         : ballsRemaining > 0
           ? roundRate(runsRequired / (ballsRemaining / 6))
           : null,
-    currentBatsmen: null,
-    currentBowler: null,
+    currentBatsmen: [state.striker, state.nonStriker].filter(
+      (player): player is string => player !== null,
+    ),
+    currentBowler: state.currentBowler,
+    scorecards: state.scorecards,
     matchStatus: 'IN_PROGRESS',
     result: state.lastResult,
     latestBallSequence,
@@ -135,4 +142,19 @@ export function createMatchDashboard(
 
 function roundRate(rate: number): number {
   return Math.round(rate * 100) / 100;
+}
+
+function isValidScorecards(value: unknown): value is [InningsScorecard, InningsScorecard] {
+  return (
+    Array.isArray(value) &&
+    value.length === 2 &&
+    value.every(
+      (scorecard) =>
+        typeof scorecard === 'object' &&
+        scorecard !== null &&
+        Array.isArray(scorecard.batting) &&
+        Array.isArray(scorecard.bowling) &&
+        Array.isArray(scorecard.fallOfWickets),
+    )
+  );
 }
