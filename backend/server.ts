@@ -9,6 +9,8 @@ import { HttpError } from './errors/HttpError.js';
 import { BallScheduler } from './application/match/BallScheduler.js';
 import { OutboxWorker } from './application/match/OutboxWorker.js';
 import { CommentaryWorker } from './application/commentary/CommentaryWorker.js';
+import { ChatApplication } from './application/chat/ChatApplication.js';
+import { ChatRateLimiter } from './application/chat/ChatRateLimiter.js';
 import { DashboardApplication } from './application/match/DashboardApplication.js';
 import { DashboardCacheService } from './application/match/DashboardCacheService.js';
 import { RecentBallCacheService } from './application/match/RecentBallCacheService.js';
@@ -18,6 +20,7 @@ import { MatchDelivery } from './delivery/match/MatchDelivery.js';
 import { SnsPublisher } from './delivery/match/SnsPublisher.js';
 import { MatchWebSocketHub } from './delivery/match/MatchWebSocketHub.js';
 import { MatchWebSocketGateway } from './delivery/match/MatchWebSocketGateway.js';
+import { ChatDelivery } from './delivery/match/ChatDelivery.js';
 import { createRedisClient, connectToRedis } from './config/redis.js';
 import { MatchRepository } from './repository/match/MatchRepository.js';
 import { OutboxRepository } from './repository/match/OutboxRepository.js';
@@ -34,6 +37,7 @@ import { PredictionSettlementWorker } from './application/predictions/Prediction
 import { PredictionDelivery } from './delivery/predictions/PredictionDelivery.js';
 import { PredictionSqsConsumer } from './delivery/predictions/PredictionSqsConsumer.js';
 import { PredictionRepository } from './repository/predictions/PredictionRepository.js';
+import { ChatRepository } from './repository/chat/ChatRepository.js';
 import type { Redis } from 'ioredis';
 
 export function createApp(
@@ -41,6 +45,7 @@ export function createApp(
   matchRepository: MatchRepository,
   ballScheduler: BallScheduler,
   predictionApplication: PredictionApplication,
+  chatDelivery?: ChatDelivery,
 ) {
   const app = express();
   const authApplication = new AuthApplication(new AuthRepository(), jwtSecret);
@@ -56,6 +61,7 @@ export function createApp(
     predictionDelivery,
     authenticate(jwtSecret),
     authorizeRoles('admin'),
+    chatDelivery,
   );
 
   app.use(createCorsMiddleware());
@@ -189,6 +195,8 @@ async function startServer(): Promise<void> {
     await matchRepository.initialize();
     const predictionRepository = new PredictionRepository();
     await predictionRepository.initialize();
+    const chatRepository = new ChatRepository();
+    await chatRepository.initialize();
     publisher = new SnsPublisher(awsClientConfig, snsTopicArn);
     webSocketHub = new MatchWebSocketHub();
     ballScheduler = new BallScheduler(
@@ -230,11 +238,19 @@ async function startServer(): Promise<void> {
       matchRepository,
       new PredictionCacheService(redisClient, matchCacheTtlSeconds),
     );
+    const chatDelivery = new ChatDelivery(
+      new ChatApplication(
+        chatRepository,
+        new ChatRateLimiter(redisClient),
+        (event) => webSocketHub?.broadcastChat(event),
+      ),
+    );
     server = createApp(
       jwtSecret,
       matchRepository,
       ballScheduler,
       predictionApplication,
+      chatDelivery,
     ).listen(port);
     new MatchWebSocketGateway(webSocketHub, matchRepository).attach(server);
     await new Promise<void>((resolve, reject) => {

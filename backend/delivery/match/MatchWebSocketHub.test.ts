@@ -121,6 +121,62 @@ test('broadcasts each live ball to multiple clients in its match room', async ()
   }
 });
 
+test('broadcasts chat to subscribed clients without using ball sequence numbers', async () => {
+  let hub!: MatchWebSocketHub;
+  const setup = await setupHub((client) => {
+    hub.setReplayBoundary(client, 0);
+    hub.completeReplay(client, []);
+    return Promise.resolve();
+  });
+  hub = setup.hub;
+  const first = new WebSocket(`${setup.url}?matchId=demo&since=0`);
+  const second = new WebSocket(`${setup.url}?matchId=demo&since=0`);
+  const otherMatch = new WebSocket(`${setup.url}?matchId=other&since=0`);
+  let otherMatchMessages = 0;
+  otherMatch.on('message', () => {
+    otherMatchMessages += 1;
+  });
+
+  try {
+    await Promise.all([waitForOpen(first), waitForOpen(second), waitForOpen(otherMatch)]);
+    const firstMessages = waitForMessages(first, 1);
+    const secondMessages = waitForMessages(second, 1);
+    hub.broadcastChat({
+      type: 'chat',
+      matchId: 'demo',
+      message: {
+        id: 'chat-1',
+        userId: 'user-1',
+        userName: 'Test User',
+        text: 'What a six!',
+        createdAt: new Date().toISOString(),
+      },
+    });
+
+    const [[event], [otherRoomEvent]] = await Promise.all([firstMessages, secondMessages]);
+    await new Promise((resolve) => setTimeout(resolve, 30));
+    assert.deepEqual(event, otherRoomEvent);
+    assert.equal(event.type, 'chat');
+    assert.equal(event.matchId, 'demo');
+    assert.deepEqual(
+      Object.keys(event.message as Record<string, unknown>).sort(),
+      ['createdAt', 'id', 'text', 'userId', 'userName'],
+    );
+    assert.equal((event.message as Record<string, unknown>).id, 'chat-1');
+    assert.equal((event.message as Record<string, unknown>).text, 'What a six!');
+    assert.equal(
+      Number.isNaN(Date.parse((event.message as { createdAt: string }).createdAt)),
+      false,
+    );
+    assert.equal('seq' in event, false);
+    assert.equal('ballSeq' in event, false);
+    assert.equal(otherMatchMessages, 0);
+  } finally {
+    await Promise.all([closeSocket(first), closeSocket(second), closeSocket(otherMatch)]);
+    await setup.close();
+  }
+});
+
 test('buffers live balls during replay and flushes them in sequence without duplicates', async () => {
   let startedResolve!: () => void;
   let finishReplay!: () => void;

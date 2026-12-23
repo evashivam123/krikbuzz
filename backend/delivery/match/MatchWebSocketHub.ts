@@ -6,6 +6,7 @@ import type { BallGeneratedEvent } from '../../models/match/OutboxEvent.js';
 import type { CachedBall } from '../../models/match/Ball.js';
 import type { CommentaryBroadcast } from '../../application/commentary/CommentaryWorker.js';
 import type { LeaderboardBroadcast } from '../../application/predictions/PredictionSettlementWorker.js';
+import type { ChatBroadcast } from '../../application/chat/ChatApplication.js';
 import { isValidMatchId, parseNonNegativeSequence } from '../../config/matchValidation.js';
 
 export interface BallWebSocketEvent {
@@ -36,6 +37,8 @@ export interface LeaderboardWebSocketEvent extends LeaderboardBroadcast {
   type: 'leaderboard';
 }
 
+export type ChatWebSocketEvent = ChatBroadcast;
+
 export interface MatchWebSocketClient {
   socket: WebSocket;
   matchId: string;
@@ -45,6 +48,7 @@ export interface MatchWebSocketClient {
   lastDeliveredSeq: number;
   bufferedBalls: Map<number, BallWebSocketEvent>;
   bufferedCommentary: Map<number, CommentaryWebSocketEvent>;
+  bufferedChats: Map<string, ChatWebSocketEvent>;
   deliveredCommentary: Set<number>;
   alive: boolean;
   closed: boolean;
@@ -114,6 +118,7 @@ export class MatchWebSocketHub {
       lastDeliveredSeq: since,
       bufferedBalls: new Map(),
       bufferedCommentary: new Map(),
+      bufferedChats: new Map(),
       deliveredCommentary: new Set(),
       alive: true,
       closed: false,
@@ -149,6 +154,7 @@ export class MatchWebSocketHub {
     this.clients.delete(client.socket);
     client.bufferedBalls.clear();
     client.bufferedCommentary.clear();
+    client.bufferedChats.clear();
   }
 
   setReplayBoundary(client: MatchWebSocketClient, boundary: number): void {
@@ -190,6 +196,14 @@ export class MatchWebSocketHub {
     client.bufferedCommentary.clear();
     for (const event of commentary) {
       this.sendCommentary(client, event);
+    }
+
+    const chats = [...client.bufferedChats.values()].sort((left, right) =>
+      left.message.createdAt.localeCompare(right.message.createdAt),
+    );
+    client.bufferedChats.clear();
+    for (const event of chats) {
+      this.send(client, event);
     }
 
     client.mode = 'live';
@@ -253,6 +267,24 @@ export class MatchWebSocketHub {
     };
     for (const client of room) {
       this.send(client, message);
+    }
+  }
+
+  broadcastChat(event: ChatBroadcast): void {
+    const room = this.rooms.get(event.matchId);
+    if (!room) {
+      return;
+    }
+
+    for (const client of room) {
+      if (client.mode === 'replay') {
+        client.bufferedChats.set(event.message.id, event);
+        if (client.bufferedChats.size > MAX_PENDING_EVENTS) {
+          this.closeClient(client, 1013, 'Replay buffer exceeded');
+        }
+      } else {
+        this.send(client, event);
+      }
     }
   }
 
@@ -327,7 +359,11 @@ export class MatchWebSocketHub {
 
   private send(
     client: MatchWebSocketClient,
-    event: BallWebSocketEvent | CommentaryWebSocketEvent | LeaderboardWebSocketEvent,
+    event:
+      | BallWebSocketEvent
+      | CommentaryWebSocketEvent
+      | LeaderboardWebSocketEvent
+      | ChatWebSocketEvent,
   ): boolean {
     if (client.closed || client.socket.readyState !== WebSocket.OPEN) {
       return false;

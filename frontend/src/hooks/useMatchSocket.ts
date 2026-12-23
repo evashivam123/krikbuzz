@@ -5,6 +5,7 @@ import { useMatchStore } from '../stores/matchStore'
 import type {
   Ball,
   BallEvent,
+  ChatEvent,
   ChatMessage,
   CommentaryEvent,
   LeaderboardEvent,
@@ -41,6 +42,7 @@ export function useMatchSocket(matchId: string): void {
         } finally {
           backfilling = false
         }
+
       }
 
       if (!active) return
@@ -67,6 +69,18 @@ export function useMatchSocket(matchId: string): void {
       }
     }
 
+    const recoverChatHistory = async () => {
+      try {
+        const history = await api.getChat(matchId)
+        if (!active) return
+        queryClient.setQueryData<ChatQueryData>(['chat', matchId], (current) =>
+          mergeChatData(current, history),
+        )
+      } catch (error) {
+        if (active) console.warn('Unable to recover missed chat messages:', error)
+      }
+    }
+
     const connect = () => {
       if (!active) return
       const since = useMatchStore.getState().latestSeq
@@ -81,6 +95,7 @@ export function useMatchSocket(matchId: string): void {
           reconnectAttempt = 0
         }, 10_000)
         useMatchStore.getState().setConnection('connected')
+        void recoverChatHistory()
       }
 
       connection.onmessage = (message) => {
@@ -105,13 +120,17 @@ export function useMatchSocket(matchId: string): void {
                 matchCycle: event.matchCycle,
                 leaderboard: event.leaderboard,
               })
-            } else if (event.type === 'chat' && isRecord(event.message)) {
-              queryClient.setQueryData<ChatQueryData>(['chat', matchId], (current) => {
-                const incoming = event.message as unknown as ChatMessage
-                const messages = current?.messages ?? []
-                if (messages.some((item) => item.id === incoming.id)) return current
-                return { messages: [...messages, incoming], nextCursor: current?.nextCursor ?? null }
-              })
+            } else if (
+              event.type === 'chat' &&
+              isChatEvent(event) &&
+              event.matchId === matchId
+            ) {
+              queryClient.setQueryData<ChatQueryData>(['chat', matchId], (current) =>
+                mergeChatData(current, {
+                  messages: [event.message],
+                  nextCursor: current?.nextCursor ?? null,
+                }),
+              )
             } else if (event.type === 'prediction_locked') {
               await queryClient.invalidateQueries({ queryKey: ['my-predictions', matchId] })
             }
@@ -148,8 +167,36 @@ interface ChatQueryData {
   nextCursor: string | null
 }
 
+function mergeChatData(
+  current: ChatQueryData | undefined,
+  incoming: ChatQueryData,
+): ChatQueryData {
+  const messages = new Map<string, ChatMessage>()
+  for (const message of current?.messages ?? []) messages.set(message.id, message)
+  for (const message of incoming.messages) messages.set(message.id, message)
+  return {
+    messages: [...messages.values()].sort((left, right) =>
+      left.createdAt.localeCompare(right.createdAt) || left.id.localeCompare(right.id),
+    ),
+    nextCursor: current?.nextCursor ?? incoming.nextCursor,
+  }
+}
+
 function isRecord(value: unknown): value is Record<string, unknown> {
   return typeof value === 'object' && value !== null && !Array.isArray(value)
+}
+
+function isChatEvent(value: Record<string, unknown>): value is Record<string, unknown> & ChatEvent {
+  return (
+    typeof value.matchId === 'string' &&
+    isRecord(value.message) &&
+    typeof value.message.id === 'string' &&
+    typeof value.message.userId === 'string' &&
+    typeof value.message.userName === 'string' &&
+    typeof value.message.text === 'string' &&
+    typeof value.message.createdAt === 'string' &&
+    value.message.id.length > 0
+  )
 }
 
 function isBallEvent(value: Record<string, unknown>): value is Record<string, unknown> & BallEvent {

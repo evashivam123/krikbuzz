@@ -108,8 +108,8 @@ export const api = {
       `/api/matches/${encodeURIComponent(matchId)}/leaderboard`,
       { signal },
     ),
-  getChat: (matchId: string, cursor?: string, signal?: AbortSignal) => {
-    const query = cursor ? `?cursor=${encodeURIComponent(cursor)}` : ''
+  getChat: (matchId: string, before?: string, signal?: AbortSignal) => {
+    const query = before ? `?before=${encodeURIComponent(before)}` : ''
     return request<{ messages: ChatMessage[]; nextCursor: string | null }>(
       `/api/matches/${encodeURIComponent(matchId)}/chat${query}`,
       { signal },

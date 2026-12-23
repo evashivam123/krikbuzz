@@ -134,3 +134,9 @@ export interface ChatMessage {
   text: string
   createdAt: string
 }
+
+export interface ChatEvent {
+  type: 'chat'
+  matchId: string
+  message: ChatMessage
+}
