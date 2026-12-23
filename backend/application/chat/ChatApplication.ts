@@ -32,10 +32,10 @@ export class ChatApplication {
   ) {}
 
   async getHistory(matchId: string, limitValue?: string, beforeValue?: string) {
-    await this.getCurrentMatchCycle(matchId);
+    const matchCycle = await this.getCurrentMatchCycle(matchId);
     const limit = parseLimit(limitValue);
     const before = beforeValue === undefined ? undefined : decodeCursor(beforeValue);
-    const fetched = await this.repository.listMessages(matchId, limit + 1, before);
+    const fetched = await this.repository.listMessages(matchId, matchCycle, limit + 1, before);
     const hasMore = fetched.length > limit;
     const messages = fetched.slice(0, limit).reverse();
     const nextCursor = hasMore && messages.length > 0

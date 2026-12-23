@@ -19,6 +19,7 @@ interface ChatPage {
 export function ChatPanel({ matchId }: { matchId: string }) {
   const user = useAuthStore((state) => state.user)
   const connection = useMatchStore((state) => state.connection)
+  const matchCycle = useMatchStore((state) => state.dashboard?.matchCycle ?? 1)
   const queryClient = useQueryClient()
   const [text, setText] = useState('')
   const [rateLimitUntil, setRateLimitUntil] = useState(0)
@@ -34,7 +35,7 @@ export function ChatPanel({ matchId }: { matchId: string }) {
     firstMessageId: string | null
   } | null>(null)
   const lastMessageIdRef = useRef<string | null>(null)
-  const queryKey = ['chat', matchId]
+  const queryKey = ['chat', matchId, matchCycle]
   const query = useQuery<ChatPage>({
     queryKey,
     queryFn: async ({ signal }) => {

@@ -21,6 +21,7 @@ import { SnsPublisher } from './delivery/match/SnsPublisher.js';
 import { MatchWebSocketHub } from './delivery/match/MatchWebSocketHub.js';
 import { MatchWebSocketGateway } from './delivery/match/MatchWebSocketGateway.js';
 import { ChatDelivery } from './delivery/match/ChatDelivery.js';
+import { MatchCycleCleanupSqsConsumer } from './delivery/match/MatchCycleCleanupSqsConsumer.js';
 import { createRedisClient, connectToRedis } from './config/redis.js';
 import { MatchRepository } from './repository/match/MatchRepository.js';
 import { OutboxRepository } from './repository/match/OutboxRepository.js';
@@ -38,6 +39,8 @@ import { PredictionDelivery } from './delivery/predictions/PredictionDelivery.js
 import { PredictionSqsConsumer } from './delivery/predictions/PredictionSqsConsumer.js';
 import { PredictionRepository } from './repository/predictions/PredictionRepository.js';
 import { ChatRepository } from './repository/chat/ChatRepository.js';
+import { MatchCycleCleanupRepository } from './repository/match/MatchCycleCleanupRepository.js';
+import { MatchCycleCleanupWorker } from './application/match/MatchCycleCleanupWorker.js';
 import type { Redis } from 'ioredis';
 
 export function createApp(
@@ -108,6 +111,7 @@ async function startServer(): Promise<void> {
   const snsTopicArn = process.env.SNS_TOPIC_ARN;
   const commentaryQueueUrl = process.env.COMMENTARY_QUEUE_URL;
   const predictionQueueUrl = process.env.PREDICTION_QUEUE_URL;
+  const matchCleanupQueueUrl = process.env.MATCH_CLEANUP_QUEUE_URL;
   const redisUrl = process.env.REDIS_URL ?? 'redis://127.0.0.1:6379';
   const port = Number(process.env.PORT ?? 3000);
   const ballIntervalMs = Number(process.env.BALL_INTERVAL_MS ?? 3000);
@@ -135,6 +139,10 @@ async function startServer(): Promise<void> {
 
   if (!predictionQueueUrl) {
     throw new Error('PREDICTION_QUEUE_URL must be set');
+  }
+
+  if (!matchCleanupQueueUrl) {
+    throw new Error('MATCH_CLEANUP_QUEUE_URL must be set');
   }
 
   if (!Number.isInteger(port) || port < 1 || port > 65535) {
@@ -173,6 +181,7 @@ async function startServer(): Promise<void> {
   let outboxWorker: OutboxWorker | undefined;
   let commentaryConsumer: SqsConsumer | undefined;
   let predictionConsumer: PredictionSqsConsumer | undefined;
+  let matchCleanupConsumer: MatchCycleCleanupSqsConsumer | undefined;
   let webSocketHub: MatchWebSocketHub | undefined;
 
   try {
@@ -232,6 +241,18 @@ async function startServer(): Promise<void> {
         visibilityTimeout: sqsVisibilityTimeout,
       },
     );
+    matchCleanupConsumer = new MatchCycleCleanupSqsConsumer(
+      sqsClient,
+      new MatchCycleCleanupWorker(
+        new MatchCycleCleanupRepository(),
+        recentBallCache,
+      ),
+      {
+        queueUrl: matchCleanupQueueUrl,
+        concurrency: predictionWorkerConcurrency,
+        visibilityTimeout: sqsVisibilityTimeout,
+      },
+    );
 
     const predictionApplication = new PredictionApplication(
       predictionRepository,
@@ -262,6 +283,7 @@ async function startServer(): Promise<void> {
     outboxWorker.start();
     commentaryConsumer.start();
     predictionConsumer.start();
+    matchCleanupConsumer.start();
     console.log(`Server listening on port ${port}`);
 
     let shuttingDown = false;
@@ -277,6 +299,7 @@ async function startServer(): Promise<void> {
         await outboxWorker?.stop();
         await commentaryConsumer?.stop();
         await predictionConsumer?.stop();
+        await matchCleanupConsumer?.stop();
         await webSocketHub?.close();
         if (server?.listening) {
           await new Promise<void>((resolve, reject) => {
@@ -300,6 +323,7 @@ async function startServer(): Promise<void> {
     await outboxWorker?.stop();
     await commentaryConsumer?.stop();
     await predictionConsumer?.stop();
+    await matchCleanupConsumer?.stop();
     await webSocketHub?.close();
     publisher?.close();
     sqsClient?.destroy();

@@ -73,7 +73,8 @@ export function useMatchSocket(matchId: string): void {
       try {
         const history = await api.getChat(matchId)
         if (!active) return
-        queryClient.setQueryData<ChatQueryData>(['chat', matchId], (current) =>
+        const matchCycle = useMatchStore.getState().dashboard?.matchCycle ?? 1
+        queryClient.setQueryData<ChatQueryData>(['chat', matchId, matchCycle], (current) =>
           mergeChatData(current, history),
         )
       } catch (error) {
@@ -125,7 +126,8 @@ export function useMatchSocket(matchId: string): void {
               isChatEvent(event) &&
               event.matchId === matchId
             ) {
-              queryClient.setQueryData<ChatQueryData>(['chat', matchId], (current) =>
+              const matchCycle = useMatchStore.getState().dashboard?.matchCycle ?? 1
+              queryClient.setQueryData<ChatQueryData>(['chat', matchId, matchCycle], (current) =>
                 mergeChatData(current, {
                   messages: [event.message],
                   nextCursor: current?.nextCursor ?? null,

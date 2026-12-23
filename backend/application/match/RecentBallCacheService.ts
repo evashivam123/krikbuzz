@@ -102,6 +102,31 @@ end
 return result
 `;
 
+const REMOVE_CYCLE_SCRIPT = `
+local zset = KEYS[1]
+local prefix = ARGV[1]
+local matchCycle = tonumber(ARGV[2])
+local members = redis.call('ZRANGE', zset, 0, -1)
+local removed = 0
+
+for _, seq in ipairs(members) do
+  local key = prefix .. seq
+  local payload = redis.call('GET', key)
+  if payload then
+    local ok, ball = pcall(cjson.decode, payload)
+    if ok and tonumber(ball.matchCycle) == matchCycle then
+      redis.call('ZREM', zset, seq)
+      redis.call('DEL', key)
+      removed = removed + 1
+    end
+  else
+    redis.call('ZREM', zset, seq)
+  end
+end
+
+return removed
+`;
+
 const UPDATE_COMMENTARY_SCRIPT = `
 if not redis.call('ZSCORE', KEYS[1], ARGV[1]) then
   return 0
@@ -211,6 +236,20 @@ export class RecentBallCacheService {
         return [];
       }
     });
+  }
+
+  async removeCycle(matchId: string, matchCycle: number): Promise<number> {
+    const result = await this.redis.eval(
+      REMOVE_CYCLE_SCRIPT,
+      1,
+      recentBallsKey(matchId),
+      ballKeyPrefix(matchId),
+      matchCycle,
+    );
+    if (typeof result !== 'number') {
+      throw new Error('Redis returned an invalid result while removing match-cycle cache');
+    }
+    return result;
   }
 
   async rebuild(matchId: string, balls: CachedBall[]): Promise<void> {

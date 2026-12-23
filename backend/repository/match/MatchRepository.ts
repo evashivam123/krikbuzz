@@ -6,6 +6,7 @@ import {
   OutboxEventModel,
   type BallGeneratedEvent,
   type MatchOutboxEvent,
+  type MatchCycleCompletedEvent,
   type OverCompletedEvent,
 } from '../../models/match/OutboxEvent.js';
 import { SequenceCounterModel } from '../../models/match/SequenceCounter.js';
@@ -309,6 +310,16 @@ export class MatchRepository {
             lastBallSeq: event.seq,
           };
           outboxEvents.push(overEvent);
+        }
+        if (simulation.nextState.matchCycle > state.matchCycle) {
+          const cycleCompletedEvent: MatchCycleCompletedEvent = {
+            eventType: 'MATCH_CYCLE_COMPLETED',
+            matchId: MATCH_ID,
+            matchCycle: state.matchCycle,
+            nextMatchCycle: simulation.nextState.matchCycle,
+            completedAt: createdAt.toISOString(),
+          };
+          outboxEvents.push(cycleCompletedEvent);
         }
         await OutboxEventModel.create(
           outboxEvents.map((outboxEvent) => ({

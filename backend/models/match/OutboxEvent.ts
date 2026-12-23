@@ -30,7 +30,18 @@ export interface OverCompletedEvent {
   lastBallSeq: number;
 }
 
-export type MatchOutboxEvent = BallGeneratedEvent | OverCompletedEvent;
+export interface MatchCycleCompletedEvent {
+  eventType: 'MATCH_CYCLE_COMPLETED';
+  matchId: string;
+  matchCycle: number;
+  nextMatchCycle: number;
+  completedAt: string;
+}
+
+export type MatchOutboxEvent =
+  | BallGeneratedEvent
+  | OverCompletedEvent
+  | MatchCycleCompletedEvent;
 
 export interface OutboxEventRecord {
   _id: Types.ObjectId;

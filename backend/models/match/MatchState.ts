@@ -28,6 +28,7 @@ const matchStateSchema = new Schema<MatchSnapshot>(
     currentOverStarted: { type: Boolean, default: false, required: true },
     currentOverRuns: { type: Number, default: 0, required: true },
     predictionRevision: { type: Number, default: 0, required: true },
+    chatRevision: { type: Number, default: 0, required: true },
     lastResult: { type: lastResultSchema, default: null },
   },
   { timestamps: true, collection: 'matchstates' },

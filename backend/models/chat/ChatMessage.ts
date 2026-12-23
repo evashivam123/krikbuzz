@@ -22,6 +22,6 @@ const chatMessageSchema = new Schema<ChatMessageRecord>(
   { collection: 'chatMessages', timestamps: true, versionKey: false },
 );
 
-chatMessageSchema.index({ matchId: 1, createdAt: -1, _id: -1 });
+chatMessageSchema.index({ matchId: 1, matchCycle: 1, createdAt: -1, _id: -1 });
 
 export const ChatMessageModel = model<ChatMessageRecord>('ChatMessage', chatMessageSchema);

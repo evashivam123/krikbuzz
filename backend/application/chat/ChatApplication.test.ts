@@ -38,7 +38,7 @@ function createApplication(options: {
       saved.push(input);
       return message('message-1');
     },
-    listMessages: async (_matchId: string, limit: number) => {
+    listMessages: async (_matchId: string, _matchCycle: number, limit: number) => {
       requestedHistorySizes.push(limit);
       return (options.messages ?? []).slice(0, limit);
     },

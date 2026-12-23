@@ -107,7 +107,7 @@ export function parseOverCompletedEvent(body: string | undefined): OverCompleted
   if (!isRecord(payload)) {
     throw new Error('Prediction SQS message is not a valid OVER_COMPLETED event');
   }
-  if (payload.eventType === 'BALL_GENERATED') {
+  if (payload.eventType !== 'OVER_COMPLETED') {
     return null;
   }
   if (

@@ -26,6 +26,7 @@ export interface MatchSnapshot {
   currentOverStarted?: boolean;
   currentOverRuns?: number;
   predictionRevision?: number;
+  chatRevision?: number;
 }
 
 export interface SimulatedBall {
@@ -81,6 +82,7 @@ export function createInitialMatchState(): Omit<MatchSnapshot, '_id'> {
     currentOverStarted: false,
     currentOverRuns: 0,
     predictionRevision: 0,
+    chatRevision: 0,
   };
 }
 
