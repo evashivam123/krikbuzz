@@ -29,17 +29,20 @@ interface MatchState {
 }
 
 function mergeBalls(current: Ball[], incoming: Ball[]): Ball[] {
-  const bySequence = new Map(current.map((ball) => [ball.seq, ball]))
+  const merged = [...current]
   for (const ball of incoming) {
-    const previous = bySequence.get(ball.seq)
-    if (!previous) {
-      bySequence.set(ball.seq, ball)
+    const index = merged.findIndex((existing) => existing.seq === ball.seq)
+    if (index < 0) {
+      const insertAt = merged.findIndex((existing) => existing.seq < ball.seq)
+      if (insertAt < 0) merged.push(ball)
+      else merged.splice(insertAt, 0, ball)
       continue
     }
+    const previous = merged[index]
     const incomingHasCommentary = ball.commentaryStatus === 'completed' && Boolean(ball.commentary)
     const previousHasCommentary =
       previous.commentaryStatus === 'completed' && Boolean(previous.commentary)
-    bySequence.set(ball.seq, {
+    merged[index] = {
       ...previous,
       ...ball,
       ballId: ball.ballId.startsWith('live-') ? previous.ballId : ball.ballId,
@@ -55,9 +58,9 @@ function mergeBalls(current: Ball[], incoming: Ball[]): Ball[] {
         ? ball.commentaryStatus
         : previous.commentaryStatus,
       commentaryGeneratedAt: ball.commentaryGeneratedAt ?? previous.commentaryGeneratedAt,
-    })
+    }
   }
-  return [...bySequence.values()].sort((left, right) => left.seq - right.seq)
+  return merged
 }
 
 export const useMatchStore = create<MatchState>((set, get) => ({

@@ -45,7 +45,7 @@ export function MatchDetailPage() {
   })
   const historyQuery = useQuery({
     queryKey: ['balls', matchId],
-    queryFn: ({ signal }) => api.getBalls(matchId, 0, signal),
+    queryFn: ({ signal }) => api.getBalls(matchId, 0, 20, signal),
     enabled: dashboardQuery.isSuccess,
   })
 
@@ -267,8 +267,7 @@ function CommentaryFeed({ balls, loading }: { balls: Ball[]; loading: boolean })
   const commentaryBalls = useMemo(
     () =>
       [...balls]
-        .filter((ball) => ball.matchCycle === currentCycle)
-        .sort((left, right) => right.seq - left.seq),
+        .filter((ball) => ball.matchCycle === currentCycle),
     [balls, currentCycle],
   )
 

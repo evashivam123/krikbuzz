@@ -107,7 +107,19 @@ export class MatchRepository {
     return latestBall?.seq ?? 0;
   }
 
-  async getBallHistory(matchId: string, since: number): Promise<CachedBall[]> {
+  async getBallHistory(matchId: string, since: number, limit?: number): Promise<CachedBall[]> {
+    if (limit !== undefined) {
+      const filter = since === 0
+        ? { matchId }
+        : { matchId, seq: { $gt: since } };
+      const query = BallModel.find(filter)
+        .sort({ seq: since === 0 ? -1 : 1 })
+        .limit(limit)
+        .lean<StoredBall[]>();
+      const balls = await query.exec();
+      return Promise.all(balls.map((ball) => this.toCachedBall(ball)));
+    }
+
     const through = await this.getLatestBallSequence(matchId);
     const cached = await this.getCompleteCachedRange(matchId, since, through);
     if (cached) {

@@ -30,7 +30,7 @@ export class DashboardApplication {
     return (await this.getMatch(matchId)).dashboard;
   }
 
-  async getBallHistory(matchId: string, since: number) {
+  async getBallHistory(matchId: string, since: number, limit?: number) {
     if (!isValidMatchId(matchId)) {
       throw new HttpError('Invalid match ID', 400);
     }
@@ -39,6 +39,6 @@ export class DashboardApplication {
       throw new HttpError('Match not found', 404);
     }
 
-    return this.repository.getBallHistory(matchId, since);
+    return this.repository.getBallHistory(matchId, since, limit);
   }
 }

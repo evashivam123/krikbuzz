@@ -85,11 +85,14 @@ export const api = {
     request<{ matches: MatchDashboard[] }>('/api/matches', { signal }),
   getMatch: (matchId: string, signal?: AbortSignal) =>
     request<MatchDashboard>(`/api/matches/${encodeURIComponent(matchId)}`, { signal }),
-  getBalls: (matchId: string, since: number, signal?: AbortSignal) =>
-    request<{ balls: Ball[] }>(
-      `/api/matches/${encodeURIComponent(matchId)}/balls?since=${since}`,
+  getBalls: (matchId: string, since: number, limit?: number, signal?: AbortSignal) => {
+    const query = new URLSearchParams({ since: String(since) })
+    if (limit !== undefined) query.set('limit', String(limit))
+    return request<{ balls: Ball[] }>(
+      `/api/matches/${encodeURIComponent(matchId)}/balls?${query}`,
       { signal },
-    ),
+    )
+  },
   submitPrediction: (
     matchId: string,
     input: { innings: 1 | 2; over: number; bucket: PredictionBucket },

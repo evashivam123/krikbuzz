@@ -58,7 +58,21 @@ export class MatchDelivery {
       }
     }
 
-    const balls = await this.application.getBallHistory(matchId, since);
+    const limitValue = request.query.limit;
+    let limit: number | undefined;
+    if (limitValue !== undefined) {
+      if (typeof limitValue !== 'string' || !/^\d+$/.test(limitValue)) {
+        response.status(400).json({ error: 'limit must be an integer from 1 to 100' });
+        return;
+      }
+      limit = Number(limitValue);
+      if (!Number.isSafeInteger(limit) || limit < 1 || limit > 100) {
+        response.status(400).json({ error: 'limit must be an integer from 1 to 100' });
+        return;
+      }
+    }
+
+    const balls = await this.application.getBallHistory(matchId, since, limit);
     response.status(200).json({ balls });
   };
 
