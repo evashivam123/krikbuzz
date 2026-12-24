@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from 'react'
+import { useEffect, useMemo, useRef, useState } from 'react'
 import { useQuery, useQueryClient } from '@tanstack/react-query'
 import { Link, useParams } from 'react-router-dom'
 import {
@@ -18,6 +18,7 @@ import { LeaderboardPanel } from '../components/LeaderboardPanel'
 import { ChatPanel } from '../components/ChatPanel'
 
 type MatchTab = 'scorecard' | 'commentary' | 'prediction' | 'leaderboard' | 'chat' | 'ask'
+type ScoreFeedback = { id: string; label: string; kind: 'run' | 'four' | 'six' | 'wicket' }
 
 const MATCH_TABS: Array<{ id: MatchTab; label: string }> = [
   { id: 'scorecard', label: 'Scorecard' },
@@ -38,6 +39,18 @@ export function MatchDetailPage() {
   const hydrateBalls = useMatchStore((state) => state.hydrateBalls)
   const balls = useMatchStore((state) => state.balls)
   const [matchTab, setMatchTab] = useState<MatchTab>('scorecard')
+  const [scoreFeedback, setScoreFeedback] = useState<ScoreFeedback | null>(null)
+  const lastAnimatedBallSeq = useRef<number | null>(null)
+  const scoreFeedbackTimer = useRef<number | null>(null)
+  const latestBall = balls.reduce<Ball | null>((latest, ball) => {
+    if (
+      ball.matchCycle !== storeDashboard?.matchCycle ||
+      ball.innings !== storeDashboard.innings
+    ) {
+      return latest
+    }
+    return !latest || ball.seq > latest.seq ? ball : latest
+  }, null)
 
   const dashboardQuery = useQuery({
     queryKey: ['match', matchId],
@@ -61,6 +74,45 @@ export function MatchDetailPage() {
   useEffect(() => {
     if (historyQuery.data) hydrateBalls(historyQuery.data.balls)
   }, [historyQuery.data, hydrateBalls])
+
+  useEffect(() => {
+    if (!latestBall) {
+      lastAnimatedBallSeq.current = null
+      return
+    }
+    if (lastAnimatedBallSeq.current === null) {
+      lastAnimatedBallSeq.current = latestBall.seq
+      return
+    }
+    if (latestBall.seq <= lastAnimatedBallSeq.current) return
+
+    lastAnimatedBallSeq.current = latestBall.seq
+    const feedback: ScoreFeedback | null = latestBall.isWicket
+      ? { id: `${latestBall.matchCycle}-${latestBall.seq}`, label: 'WICKET', kind: 'wicket' }
+      : latestBall.runs === 6
+        ? { id: `${latestBall.matchCycle}-${latestBall.seq}`, label: 'SIX!', kind: 'six' }
+        : latestBall.runs === 4
+          ? { id: `${latestBall.matchCycle}-${latestBall.seq}`, label: 'FOUR!', kind: 'four' }
+          : latestBall.runs > 0
+            ? {
+                id: `${latestBall.matchCycle}-${latestBall.seq}`,
+                label: `+${latestBall.runs}`,
+                kind: 'run',
+              }
+            : null
+    if (!feedback) return
+
+    setScoreFeedback(feedback)
+    if (scoreFeedbackTimer.current !== null) window.clearTimeout(scoreFeedbackTimer.current)
+    scoreFeedbackTimer.current = window.setTimeout(() => {
+      scoreFeedbackTimer.current = null
+      setScoreFeedback((current) => current?.id === feedback.id ? null : current)
+    }, 1100)
+  }, [latestBall])
+
+  useEffect(() => () => {
+    if (scoreFeedbackTimer.current !== null) window.clearTimeout(scoreFeedbackTimer.current)
+  }, [])
 
   useEffect(() => {
     const cycle = storeDashboard?.matchCycle
@@ -102,7 +154,7 @@ export function MatchDetailPage() {
         <Link to="/" className="back-link"><ArrowLeft size={16} /> All matches</Link>
         <div className="cycle-label">DEMO MATCH <span>·</span> CYCLE {dashboard.matchCycle}</div>
       </div>
-      <Scoreboard dashboard={dashboard} />
+      <Scoreboard dashboard={dashboard} feedback={scoreFeedback} />
 
       <div className="match-view-tabs" role="tablist" aria-label="Match panels">
         {MATCH_TABS.map((tab) => (
@@ -145,7 +197,13 @@ export function MatchDetailPage() {
   )
 }
 
-function Scoreboard({ dashboard }: { dashboard: MatchDashboard }) {
+function Scoreboard({
+  dashboard,
+  feedback,
+}: {
+  dashboard: MatchDashboard
+  feedback: ScoreFeedback | null
+}) {
   const connection = useMatchStore((state) => state.connection)
   const inningsScorecard = dashboard.scorecards[dashboard.innings - 1]
   const currentBatsmen = dashboard.currentBatsmen ?? []
@@ -175,6 +233,15 @@ function Scoreboard({ dashboard }: { dashboard: MatchDashboard }) {
 
   return (
     <Card className="scoreboard-card">
+      {feedback && (
+        <div
+          key={feedback.id}
+          className={`scoreboard-feedback ${feedback.kind}`}
+          aria-live="polite"
+        >
+          {feedback.label}
+        </div>
+      )}
       <div className="scoreboard-top">
         <span className="live-pill"><i /> {dashboard.matchStatus === 'IN_PROGRESS' ? 'LIVE' : dashboard.matchStatus}</span>
         <span className="innings-label">{dashboard.innings === 1 ? '1ST INNINGS' : '2ND INNINGS'} <b>·</b> {dashboard.overs} OVERS</span>
