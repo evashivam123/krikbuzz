@@ -4,9 +4,9 @@ import express from 'express';
 import test from 'node:test';
 import { createCorsMiddleware } from './cors.js';
 
-test('allows local frontend preflight requests with authorization headers', async (context) => {
+test('allows configured frontend preflight requests with authorization headers', async (context) => {
   const app = express();
-  app.use(createCorsMiddleware('http://localhost:5173'));
+  app.use(createCorsMiddleware('http://localhost:5173,https://krikbuzz-v5tl.vercel.app'));
   const server = app.listen(0, '127.0.0.1');
   await once(server, 'listening');
   context.after(() => new Promise<void>((resolve, reject) => {
@@ -32,6 +32,21 @@ test('allows local frontend preflight requests with authorization headers', asyn
   assert.equal(
     response.headers.get('access-control-allow-headers'),
     'Authorization,Content-Type',
+  );
+
+  const vercelResponse = await fetch(`http://127.0.0.1:${address.port}/api/matches`, {
+    method: 'OPTIONS',
+    headers: {
+      Origin: 'https://krikbuzz-v5tl.vercel.app',
+      'Access-Control-Request-Method': 'GET',
+      'Access-Control-Request-Headers': 'authorization',
+    },
+  });
+
+  assert.equal(vercelResponse.status, 204);
+  assert.equal(
+    vercelResponse.headers.get('access-control-allow-origin'),
+    'https://krikbuzz-v5tl.vercel.app',
   );
 });
 
