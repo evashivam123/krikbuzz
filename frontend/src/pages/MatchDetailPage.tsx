@@ -17,9 +17,10 @@ import { PredictionPanel } from '../components/PredictionPanel'
 import { LeaderboardPanel } from '../components/LeaderboardPanel'
 import { ChatPanel } from '../components/ChatPanel'
 
-type MobileTab = 'commentary' | 'prediction' | 'leaderboard' | 'chat' | 'ask'
+type MatchTab = 'scorecard' | 'commentary' | 'prediction' | 'leaderboard' | 'chat' | 'ask'
 
-const MOBILE_TABS: Array<{ id: MobileTab; label: string }> = [
+const MATCH_TABS: Array<{ id: MatchTab; label: string }> = [
+  { id: 'scorecard', label: 'Scorecard' },
   { id: 'commentary', label: 'Commentary' },
   { id: 'prediction', label: 'Predict' },
   { id: 'leaderboard', label: 'Leaderboard' },
@@ -36,7 +37,7 @@ export function MatchDetailPage() {
   const hydrateDashboard = useMatchStore((state) => state.hydrateDashboard)
   const hydrateBalls = useMatchStore((state) => state.hydrateBalls)
   const balls = useMatchStore((state) => state.balls)
-  const [mobileTab, setMobileTab] = useState<MobileTab>('commentary')
+  const [matchTab, setMatchTab] = useState<MatchTab>('scorecard')
 
   const dashboardQuery = useQuery({
     queryKey: ['match', matchId],
@@ -102,53 +103,70 @@ export function MatchDetailPage() {
         <div className="cycle-label">DEMO MATCH <span>·</span> CYCLE {dashboard.matchCycle}</div>
       </div>
       <Scoreboard dashboard={dashboard} />
-      <ScorecardPanel dashboard={dashboard} />
 
-      <div className="mobile-tabs" role="tablist" aria-label="Match panels">
-        {MOBILE_TABS.map((tab) => (
+      <div className="match-view-tabs" role="tablist" aria-label="Match panels">
+        {MATCH_TABS.map((tab) => (
           <button
             type="button"
             role="tab"
-            aria-selected={mobileTab === tab.id}
-            className={mobileTab === tab.id ? 'mobile-tab active' : 'mobile-tab'}
+            aria-selected={matchTab === tab.id}
+            className={matchTab === tab.id ? 'match-view-tab active' : 'match-view-tab'}
             key={tab.id}
-            onClick={() => setMobileTab(tab.id)}
+            onClick={() => setMatchTab(tab.id)}
           >
             {tab.label}
           </button>
         ))}
       </div>
 
-      <div className="match-layout">
-        <div className={`match-primary ${mobileTab === 'commentary' ? 'mobile-visible' : ''}`}>
+      {matchTab === 'scorecard' && <ScorecardPanel dashboard={dashboard} />}
+      {matchTab === 'commentary' && (
+        <div className="match-tab-content commentary-tab-content">
           <CurrentOver dashboard={dashboard} balls={currentBalls} loading={historyQuery.isLoading} />
           <CommentaryFeed balls={currentBalls} loading={historyQuery.isLoading} />
-          <AskTheMatch className="ask-desktop" />
-        </div>
-        <aside className="match-sidebar">
-          <div className={`mobile-panel ${mobileTab === 'prediction' ? 'mobile-visible' : ''}`}>
-            <PredictionPanel matchId={matchId} dashboard={dashboard} />
-          </div>
-          <div className={`mobile-panel ${mobileTab === 'leaderboard' ? 'mobile-visible' : ''}`}>
-            <LeaderboardPanel matchId={matchId} dashboard={dashboard} />
-          </div>
-          <div className={`mobile-panel ${mobileTab === 'chat' ? 'mobile-visible' : ''}`}>
-            <ChatPanel matchId={matchId} />
-          </div>
-          <div className={`mobile-panel ask-mobile ${mobileTab === 'ask' ? 'mobile-visible' : ''}`}>
-            <AskTheMatch />
-          </div>
           <div className="sidebar-note">
             <Radio size={15} /> Live updates are delivered ball by ball
           </div>
-        </aside>
-      </div>
+        </div>
+      )}
+      {matchTab === 'prediction' && (
+        <div className="match-tab-content"><PredictionPanel matchId={matchId} dashboard={dashboard} /></div>
+      )}
+      {matchTab === 'leaderboard' && (
+        <div className="match-tab-content"><LeaderboardPanel matchId={matchId} dashboard={dashboard} /></div>
+      )}
+      {matchTab === 'chat' && (
+        <div className="match-tab-content"><ChatPanel matchId={matchId} /></div>
+      )}
+      {matchTab === 'ask' && (
+        <div className="match-tab-content"><AskTheMatch /></div>
+      )}
     </main>
   )
 }
 
 function Scoreboard({ dashboard }: { dashboard: MatchDashboard }) {
   const connection = useMatchStore((state) => state.connection)
+  const inningsScorecard = dashboard.scorecards[dashboard.innings - 1]
+  const currentBatsmen = dashboard.currentBatsmen ?? []
+  const currentBatterNames = new Set(currentBatsmen)
+  const striker = currentBatsmen[0]
+  const activeBatterScores = new Map<string, (typeof inningsScorecard.batting)[number]>()
+  for (const batter of inningsScorecard.batting) {
+    if (!currentBatterNames.has(batter.name)) continue
+    const existing = activeBatterScores.get(batter.name)
+    if (
+      !existing ||
+      batter.balls > existing.balls ||
+      (batter.balls === existing.balls && batter.runs > existing.runs)
+    ) {
+      activeBatterScores.set(batter.name, batter)
+    }
+  }
+  const currentBowler = dashboard.currentBowler
+  const currentBowlerFigures = currentBowler
+    ? inningsScorecard.bowling.find((player) => player.name === currentBowler)
+    : undefined
   const inningsOneScore =
     dashboard.innings === 2 && dashboard.target !== null ? dashboard.target - 1 : null
   const chase = dashboard.innings === 2 && dashboard.target !== null
@@ -187,10 +205,38 @@ function Scoreboard({ dashboard }: { dashboard: MatchDashboard }) {
           )}
         </div>
       </div>
+      <div className="scoreboard-players">
+        <div className="scoreboard-player-group">
+          <strong className="scoreboard-player-heading">{inningsScorecard.battingTeam} batting</strong>
+          {activeBatterScores.size ? Array.from(activeBatterScores.values()).map((batter) => (
+            <div className="scoreboard-player-row" key={batter.name}>
+              <strong>{batter.name}</strong>
+              <span>{`${batter.runs}${batter.name === striker && !batter.isOut ? '*' : ''} (${batter.balls})`}</span>
+            </div>
+          )) : <span className="scoreboard-player-empty">Batters not available</span>}
+        </div>
+        <div className="scoreboard-player-group">
+          <strong className="scoreboard-player-heading">{inningsScorecard.bowlingTeam} bowling</strong>
+          {currentBowler ? (
+            <div className="scoreboard-player-row">
+              <strong>{currentBowler}</strong>
+              <span>
+                {currentBowlerFigures
+                  ? `${currentBowlerFigures.wickets}/${currentBowlerFigures.runs} (${formatOvers(currentBowlerFigures.legalDeliveries)})`
+                  : '0/0 (0.0)'}
+              </span>
+            </div>
+          ) : <span className="scoreboard-player-empty">Bowler not available</span>}
+        </div>
+      </div>
       <div className="scoreboard-bottom">
         <div className="score-stat">
           <span>{chase ? 'TARGET' : 'CURRENT RUN RATE'}</span>
           <strong>{chase ? dashboard.target : dashboard.currentRunRate.toFixed(2)}</strong>
+        </div>
+        <div className="score-stat">
+          <span>OVERS</span>
+          <strong>{dashboard.overs}</strong>
         </div>
         <div className="score-stat">
           <span>{chase ? 'REQUIRED RUN RATE' : 'LEGAL DELIVERIES'}</span>
