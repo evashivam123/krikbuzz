@@ -17,8 +17,11 @@ export function MatchListPage() {
       <section className="welcome-strip">
         <div>
           <span className="eyebrow light-eyebrow"><Radio size={14} /> KRICKBUZZ LIVE</span>
-          <h1>Cricket, as it happens.</h1>
-          <p>Live scores, every delivery, all in one place.</p>
+          <h1>Cricket, <span>live and unfiltered.</span></h1>
+          <p>Follow every run, wicket, and turning point as it happens.</p>
+          <a className="hero-cta" href="#live-matches">
+            Explore live matches <ArrowRight size={16} />
+          </a>
         </div>
         <div className="welcome-decoration" aria-hidden="true">
           <span className="orbit orbit-one" /><span className="orbit orbit-two" />
@@ -26,7 +29,7 @@ export function MatchListPage() {
         </div>
       </section>
 
-      <section className="matches-section">
+      <section className="matches-section" id="live-matches">
         <SectionHeading
           title="Live & upcoming"
           action={<span className="live-count"><i /> {matches.data?.matches.length ?? 0} MATCHES</span>}
@@ -49,7 +52,7 @@ export function MatchListPage() {
             <EmptyState icon={<Trophy size={22} />} title="No matches yet" description="Check back soon for live cricket." />
           </Card>
         ) : (
-          <div className="match-grid">
+          <div className={`match-grid${matches.data?.matches.length === 1 ? ' match-grid-single' : ''}`}>
             {matches.data?.matches.map((match) => <MatchCard key={match.matchId} match={match} />)}
           </div>
         )}
