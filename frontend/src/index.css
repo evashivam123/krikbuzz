@@ -181,6 +181,7 @@ a { color: inherit; text-decoration: none; }
 .team-score-block { display: grid; justify-items: center; }
 .large-crest { width: 44px; height: 44px; border-radius: 14px; font-size: 15px; background: #d9ebda; }
 .crest-alt { background: #e9e5d7; color: #796c3d; }
+.large-crest.flag-crest { border: 1px solid #d5deeb; border-radius: 14px; background: #f8fafc; box-shadow: 0 4px 12px rgb(4 13 27 / 22%); font-size: 30px; }
 .score-team-name { margin-top: 8px; color: #edf3ff; font-size: 12px; font-weight: 700; }
 .score-value { display: block; margin-top: 4px; font-size: clamp(30px, 5vw, 40px); line-height: 1.1; letter-spacing: -1.5px; font-variant-numeric: tabular-nums; }
 .score-value span { color: #b8c7df; font-size: .56em; letter-spacing: -.4px; }
@@ -481,6 +482,7 @@ a { color: inherit; text-decoration: none; }
   .connection-badge { font-size: 0; }
   .scoreboard-main { padding: 19px 8px 20px; grid-template-columns: 1fr 55px 1fr; }
   .large-crest { width: 38px; height: 38px; border-radius: 12px; font-size: 13px; }
+  .large-crest.flag-crest { font-size: 28px; }
   .score-team-name { font-size: 10px; }
   .scoreboard-vs { gap: 7px; }
   .scoreboard-vs small { font-size: 7px; }

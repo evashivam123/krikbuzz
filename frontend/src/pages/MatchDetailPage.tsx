@@ -206,6 +206,8 @@ function Scoreboard({
 }) {
   const connection = useMatchStore((state) => state.connection)
   const inningsScorecard = dashboard.scorecards[dashboard.innings - 1]
+  const teamOneFlag = countryFlag(dashboard.teams.team1)
+  const teamTwoFlag = countryFlag(dashboard.teams.team2)
   const currentBatsmen = dashboard.currentBatsmen ?? []
   const currentBatterNames = new Set(currentBatsmen)
   const striker = currentBatsmen[0]
@@ -249,7 +251,13 @@ function Scoreboard({
       </div>
       <div className="scoreboard-main">
         <div className="team-score-block">
-          <div className="large-crest">{teamInitials(dashboard.teams.team1)}</div>
+          <div
+            className={`large-crest${teamOneFlag ? ' flag-crest' : ''}`}
+            role="img"
+            aria-label={`${dashboard.teams.team1} flag`}
+          >
+            {teamOneFlag ?? teamInitials(dashboard.teams.team1)}
+          </div>
           <div className="score-team-name">{dashboard.teams.team1}</div>
           {dashboard.innings === 1 ? (
             <strong className="score-value">{dashboard.runs}<span>/{dashboard.wickets}</span></strong>
@@ -263,7 +271,13 @@ function Scoreboard({
           <small>MATCH<br />CYCLE {dashboard.matchCycle}</small>
         </div>
         <div className="team-score-block">
-          <div className="large-crest crest-alt">{teamInitials(dashboard.teams.team2)}</div>
+          <div
+            className={`large-crest crest-alt${teamTwoFlag ? ' flag-crest' : ''}`}
+            role="img"
+            aria-label={`${dashboard.teams.team2} flag`}
+          >
+            {teamTwoFlag ?? teamInitials(dashboard.teams.team2)}
+          </div>
           <div className="score-team-name">{dashboard.teams.team2}</div>
           {dashboard.innings === 2 ? (
             <strong className="score-value">{dashboard.runs}<span>/{dashboard.wickets}</span></strong>
@@ -570,6 +584,13 @@ function ConnectionBadge({ status }: { status: 'connected' | 'reconnecting' | 'd
 
 function teamInitials(name: string): string {
   return name.split(/\s+/).map((part) => part[0]).join('').slice(0, 2).toUpperCase()
+}
+
+function countryFlag(name: string): string | null {
+  const normalizedName = name.toLowerCase()
+  if (normalizedName.includes('india')) return '🇮🇳'
+  if (normalizedName.includes('australia')) return '🇦🇺'
+  return null
 }
 
 function MatchLoading() {
