@@ -208,6 +208,34 @@ a { color: inherit; text-decoration: none; }
 .score-stat span { color: #b5c5dc; letter-spacing: .65px; font-size: 9px; font-weight: 850; }
 .score-stat strong { color: #f8faff; font-size: 14px; font-variant-numeric: tabular-nums; }
 .score-status strong { font-size: 11px; }
+:root:not(.dark) .scoreboard-card { background: linear-gradient(135deg, #f8fbff 0%, #edf4fc 56%, #f5f8fd 100%); border-color: #c6d5e8; color: #17263d; box-shadow: 0 14px 34px rgb(34 61 95 / 12%); }
+:root:not(.dark) .live-pill { background: #d9f6e5; color: #12643d; }
+:root:not(.dark) .innings-label { color: #50627c; }
+:root:not(.dark) .innings-label b { color: #8495ac; }
+:root:not(.dark) .connection-badge { color: #52657f; }
+:root:not(.dark) .score-team-name { color: #243650; }
+:root:not(.dark) .score-value { color: #13243d; }
+:root:not(.dark) .score-value span { color: #536782; }
+:root:not(.dark) .score-sub-value { color: #50627c; }
+:root:not(.dark) .score-sub-value small { color: #71839b; }
+:root:not(.dark) .scoreboard-vs { color: #526b8b; }
+:root:not(.dark) .score-divider { background: #b2c2d7; }
+:root:not(.dark) .scoreboard-vs small { color: #617691; }
+:root:not(.dark) .scoreboard-players { border-color: #d4dfec; background: rgb(225 234 246 / 66%); }
+:root:not(.dark) .scoreboard-player-group + .scoreboard-player-group { border-color: #ccd9e9; }
+:root:not(.dark) .scoreboard-player-heading { color: #4a5e78; }
+:root:not(.dark) .scoreboard-player-group:first-child .scoreboard-player-heading { color: #18764d; }
+:root:not(.dark) .scoreboard-player-group:last-child .scoreboard-player-heading { color: #245f9f; }
+:root:not(.dark) .scoreboard-player-row { color: #263852; }
+:root:not(.dark) .scoreboard-player-row.striker { background: #d9f4e4; }
+:root:not(.dark) .scoreboard-player-row.striker strong { color: #12643d; }
+:root:not(.dark) .scoreboard-player-group:last-child .scoreboard-player-row { background: #e0edff; }
+:root:not(.dark) .scoreboard-player-row span { color: #17263d; }
+:root:not(.dark) .scoreboard-player-empty { color: #5c6e86; }
+:root:not(.dark) .scoreboard-bottom { border-color: #cbd8e8; background: #e8eff8; }
+:root:not(.dark) .score-stat { border-color: #cbd8e8; }
+:root:not(.dark) .score-stat span { color: #5a6d86; }
+:root:not(.dark) .score-stat strong { color: #17263d; }
 .over-card, .commentary-card, .ask-card, .prediction-card, .leaderboard-card, .chat-card { padding: 17px; min-width: 0; }
 .over-number, .leaderboard-cycle, .soon-badge { font-size: 8px; color: var(--muted); letter-spacing: .7px; font-weight: 800; }
 .delivery-strip { display: flex; align-items: center; flex-wrap: wrap; gap: 9px; min-height: 43px; }
