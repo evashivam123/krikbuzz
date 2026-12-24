@@ -276,7 +276,7 @@ function Scoreboard({
         <div className="scoreboard-player-group">
           <strong className="scoreboard-player-heading">{inningsScorecard.battingTeam} batting</strong>
           {activeBatterScores.size ? Array.from(activeBatterScores.values()).map((batter) => (
-            <div className="scoreboard-player-row" key={batter.name}>
+            <div className={`scoreboard-player-row${batter.name === striker ? ' striker' : ''}`} key={batter.name}>
               <strong>{batter.name}</strong>
               <span>{`${batter.runs}${batter.name === striker && !batter.isOut ? '*' : ''} (${batter.balls})`}</span>
             </div>
