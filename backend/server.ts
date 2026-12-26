@@ -31,6 +31,7 @@ import { AuthRepository } from './repository/auth/AuthRepository.js';
 import { AuthRouter } from './router/AuthRouter.js';
 import { MatchRouter } from './router/match/MatchRouter.js';
 import { MatchSimulationApplication } from './application/match/MatchSimulationApplication.js';
+import { MatchAskApplication } from './application/match/MatchAskApplication.js';
 import { authenticate, authorizeRoles } from './middleware/authentication.js';
 import { createCorsMiddleware } from './middleware/cors.js';
 import { PredictionApplication } from './application/predictions/PredictionApplication.js';
@@ -42,6 +43,7 @@ import { PredictionRepository } from './repository/predictions/PredictionReposit
 import { ChatRepository } from './repository/chat/ChatRepository.js';
 import { MatchCycleCleanupRepository } from './repository/match/MatchCycleCleanupRepository.js';
 import { MatchCycleCleanupWorker } from './application/match/MatchCycleCleanupWorker.js';
+import { MatchAskDelivery } from './delivery/match/MatchAskDelivery.js';
 import type { Redis } from 'ioredis';
 
 export function createApp(
@@ -55,21 +57,27 @@ export function createApp(
   const authApplication = new AuthApplication(new AuthRepository(), jwtSecret);
   const authDelivery = new AuthDelivery(authApplication);
   const authRouter = new AuthRouter(authDelivery);
+  const dashboardApplication = new DashboardApplication(matchRepository);
   const matchDelivery = new MatchDelivery(
-    new DashboardApplication(matchRepository),
+    dashboardApplication,
     new MatchSimulationApplication(ballScheduler),
   );
+  const matchAskDelivery = new MatchAskDelivery(new MatchAskApplication(dashboardApplication));
   const predictionDelivery = new PredictionDelivery(predictionApplication);
   const matchRouter = new MatchRouter(
     matchDelivery,
     predictionDelivery,
     authenticate(jwtSecret),
     authorizeRoles('admin'),
+    matchAskDelivery,
     chatDelivery,
   );
 
   app.use(createCorsMiddleware());
   app.use(express.json({ limit: '10kb' }));
+  app.get('/api/health', (_request, response) => {
+    response.status(200).json({ status: 'ok' });
+  });
   app.use('/api/auth', authRouter.router);
   app.use('/api/matches', matchRouter.router);
   app.use(errorHandler);

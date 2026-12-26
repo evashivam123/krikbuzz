@@ -35,6 +35,7 @@ test('simulation route is admin-only while match reads remain public', async () 
     },
   };
   const app = express();
+  const askHandlers = { ask: sendOk };
   const chatHandlers = { getHistory: sendOk, send: sendOk };
   app.use(
     '/api/matches',
@@ -43,6 +44,7 @@ test('simulation route is admin-only while match reads remain public', async () 
       handlers,
       authenticate(secret),
       authorizeRoles('admin'),
+      askHandlers,
       chatHandlers,
     ).router,
   );
@@ -66,6 +68,19 @@ test('simulation route is admin-only while match reads remain public', async () 
     const publicHistory = await fetch(`${baseUrl}/demo/balls`);
     const publicLeaderboard = await fetch(`${baseUrl}/demo/leaderboard`);
     const publicChatHistory = await fetch(`${baseUrl}/demo/chat`);
+    const unauthenticatedMatchAsk = await fetch(`${baseUrl}/demo/ask`, {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({ question: 'What is the score?' }),
+    });
+    const authenticatedMatchAsk = await fetch(`${baseUrl}/demo/ask`, {
+      method: 'POST',
+      headers: {
+        authorization: `Bearer ${token('fan')}`,
+        'content-type': 'application/json',
+      },
+      body: JSON.stringify({ question: 'What is the score?' }),
+    });
     const unauthenticatedChat = await fetch(`${baseUrl}/demo/chat`, {
       method: 'POST',
       headers: { 'content-type': 'application/json' },
@@ -85,6 +100,8 @@ test('simulation route is admin-only while match reads remain public', async () 
     assert.equal(publicHistory.status, 200);
     assert.equal(publicLeaderboard.status, 200);
     assert.equal(publicChatHistory.status, 200);
+    assert.equal(unauthenticatedMatchAsk.status, 401);
+    assert.equal(authenticatedMatchAsk.status, 200);
     assert.equal(unauthenticatedChat.status, 401);
     assert.equal(privatePredictions.status, 401);
     assert.equal(unauthenticatedPrediction.status, 401);

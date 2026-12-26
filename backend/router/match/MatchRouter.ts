@@ -3,6 +3,7 @@ import { MatchDelivery } from '../../delivery/match/MatchDelivery.js';
 import type { RequestHandler } from 'express';
 import { PredictionDelivery } from '../../delivery/predictions/PredictionDelivery.js';
 import type { ChatDelivery } from '../../delivery/match/ChatDelivery.js';
+import type { MatchAskDelivery } from '../../delivery/match/MatchAskDelivery.js';
 
 type MatchRouteHandlers = Pick<
   MatchDelivery,
@@ -17,9 +18,11 @@ export class MatchRouter {
     predictionDelivery: Pick<PredictionDelivery, 'submit' | 'getLeaderboard' | 'getMine'>,
     authenticate: RequestHandler,
     authorizeAdmin: RequestHandler,
+    askDelivery: Pick<MatchAskDelivery, 'ask'>,
     chatDelivery?: Pick<ChatDelivery, 'getHistory' | 'send'>,
   ) {
     this.router.post('/:matchId/simulate', authenticate, authorizeAdmin, delivery.simulate);
+    this.router.post('/:matchId/ask', authenticate, askDelivery.ask);
     this.router.post(
       '/:matchId/predictions',
       authenticate,

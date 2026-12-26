@@ -123,6 +123,11 @@ export const api = {
       method: 'POST',
       body: JSON.stringify({ text }),
     }),
+  askMatch: (matchId: string, question: string) =>
+    request<{ answer: string }>(`/api/matches/${encodeURIComponent(matchId)}/ask`, {
+      method: 'POST',
+      body: JSON.stringify({ question }),
+    }),
 }
 
 export function getWebSocketUrl(matchId: string, since: number): string {

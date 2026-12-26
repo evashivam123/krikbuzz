@@ -1,15 +1,19 @@
-import { useEffect, useMemo, useRef, useState } from 'react'
-import { useQuery, useQueryClient } from '@tanstack/react-query'
+import { useEffect, useMemo, useRef, useState, type FormEvent } from 'react'
+import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { Link, useParams } from 'react-router-dom'
 import {
   ArrowLeft,
   ArrowUpRight,
   CircleAlert,
+  LockKeyhole,
+  LoaderCircle,
   MessageSquareText,
   Radio,
 } from 'lucide-react'
+import { toast } from 'sonner'
 import { api, ApiError } from '../lib/api'
 import { useMatchSocket } from '../hooks/useMatchSocket'
+import { useAuthStore } from '../stores/authStore'
 import { useMatchStore } from '../stores/matchStore'
 import type { Ball, MatchDashboard } from '../types'
 import { Button, Card, EmptyState, SectionHeading, Skeleton } from '../components/ui'
@@ -191,7 +195,7 @@ export function MatchDetailPage() {
         <div className="match-tab-content"><ChatPanel matchId={matchId} /></div>
       )}
       {matchTab === 'ask' && (
-        <div className="match-tab-content"><AskTheMatch /></div>
+        <div className="match-tab-content"><AskTheMatch key={matchId} matchId={matchId} /></div>
       )}
     </main>
   )
@@ -557,19 +561,86 @@ function CommentaryRow({ ball }: { ball: Ball }) {
   )
 }
 
-function AskTheMatch({ className = '' }: { className?: string }) {
+function AskTheMatch({ matchId }: { matchId: string }) {
+  const user = useAuthStore((state) => state.user)
+  const [question, setQuestion] = useState('')
+  const [answers, setAnswers] = useState<Array<{ question: string; answer: string }>>([])
+  const mutation = useMutation({
+    mutationFn: (text: string) => api.askMatch(matchId, text),
+    onSuccess: ({ answer }, askedQuestion) => {
+      setAnswers((current) => [...current, { question: askedQuestion, answer }])
+      setQuestion('')
+    },
+    onError: (error) => {
+      toast.error(
+        error instanceof ApiError && error.status === 401
+          ? 'Your session has expired. Sign in again to ask a question.'
+          : error instanceof Error
+            ? error.message
+            : 'Unable to answer right now. Please try again.',
+      )
+    },
+  })
+
+  const submit = (event: FormEvent<HTMLFormElement>) => {
+    event.preventDefault()
+    const trimmedQuestion = question.trim()
+    if (!trimmedQuestion || mutation.isPending) return
+    if (!user) {
+      toast('Sign in to ask a question about this match.')
+      return
+    }
+    mutation.mutate(trimmedQuestion)
+  }
+
   return (
-    <Card className={`ask-card ${className}`}>
-      <SectionHeading title="Ask the Match" action={<span className="soon-badge">COMING SOON</span>} />
-      <p className="ask-intro">Curious about the game? Match insights are on their way.</p>
+    <Card className="ask-card">
+      <SectionHeading title="Ask the Match" />
+      <p className="ask-intro">Ask about the live score, batting or bowling, target, and run rates.</p>
       <div className="ask-examples">
-        <span>Who needs to step up?</span>
+        <span>What’s the current score?</span>
         <span>What’s the target?</span>
+        <span>What’s the required run rate?</span>
       </div>
-      <form className="ask-input-row" onSubmit={(event) => event.preventDefault()}>
-        <input aria-label="Ask the match" placeholder="Ask a question about this match…" disabled />
-        <button type="submit" disabled aria-label="Submit question"><ArrowUpRight size={17} /></button>
-      </form>
+      {answers.length > 0 && (
+        <div className="ask-answer-list" aria-live="polite">
+          {answers.map((item, index) => (
+            <article className="ask-turn" key={`${index}-${item.question}`}>
+              <p className="ask-question"><strong>You</strong> {item.question}</p>
+              <p className="ask-answer"><strong>Match</strong> {item.answer}</p>
+            </article>
+          ))}
+        </div>
+      )}
+      {mutation.isPending && <p className="ask-pending" role="status">Checking current match data…</p>}
+      {!user ? (
+        <div className="ask-guest">
+          <LockKeyhole size={15} />
+          <span>Sign in to ask about this match.</span>
+          <Link to="/login">Log in</Link>
+        </div>
+      ) : (
+        <form className="ask-input-row" onSubmit={submit}>
+          <input
+            aria-label="Ask the match"
+            autoComplete="off"
+            maxLength={500}
+            onChange={(event) => setQuestion(event.target.value)}
+            placeholder="Ask a question about this match…"
+            value={question}
+            disabled={mutation.isPending}
+          />
+          <button
+            type="submit"
+            disabled={!question.trim() || mutation.isPending}
+            aria-label="Submit question"
+          >
+            {mutation.isPending
+              ? <LoaderCircle className="spin" size={17} />
+              : <ArrowUpRight size={17} />}
+          </button>
+        </form>
+      )}
     </Card>
   )
 }
